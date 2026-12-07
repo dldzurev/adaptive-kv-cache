@@ -1,0 +1,94 @@
+
+====== CORRECTNESS CONFIGURATION ======
+Cached history: 4096
+Retained tokens: 2048
+Retained head: 512
+Retained suffix: 1536
+Vocabulary size: 151936
+Prediction probes: 4
+Changed tokens: 511
+Edit starts at: 640
+Edit ends at: 1152
+=======================================
+
+Warming GPU...
+
+Testing programming prompt...
+
+Programming: prefix vs cold
+  Probe 1 | reference token: 317 | candidate token: 317 | RMSE: 0.000000000e+00
+  Probe 2 | reference token: 8548 | candidate token: 8548 | RMSE: 0.000000000e+00
+  Probe 3 | reference token: 62 | candidate token: 62 | RMSE: 0.000000000e+00
+  Probe 4 | reference token: 18 | candidate token: 18 | RMSE: 0.000000000e+00
+  Maximum logit error: 0.000000000e+00
+  Maximum RMSE: 0.000000000e+00
+  Top-1 matches: 4/4
+  Expected: MATCH
+  Result: PASS
+
+Programming: sparse vs cold
+  Probe 1 | reference token: 317 | candidate token: 317 | RMSE: 0.000000000e+00
+  Probe 2 | reference token: 8548 | candidate token: 8548 | RMSE: 0.000000000e+00
+  Probe 3 | reference token: 62 | candidate token: 62 | RMSE: 0.000000000e+00
+  Probe 4 | reference token: 18 | candidate token: 18 | RMSE: 0.000000000e+00
+  Maximum logit error: 0.000000000e+00
+  Maximum RMSE: 0.000000000e+00
+  Top-1 matches: 4/4
+  Expected: MATCH
+  Result: PASS
+
+Testing natural-language prompt...
+
+Natural language: sparse vs cold
+  Probe 1 | reference token: 3059 | candidate token: 3059 | RMSE: 0.000000000e+00
+  Probe 2 | reference token: 448 | candidate token: 448 | RMSE: 0.000000000e+00
+  Probe 3 | reference token: 6788 | candidate token: 6788 | RMSE: 0.000000000e+00
+  Probe 4 | reference token: 23722 | candidate token: 23722 | RMSE: 0.000000000e+00
+  Maximum logit error: 0.000000000e+00
+  Maximum RMSE: 0.000000000e+00
+  Top-1 matches: 4/4
+  Expected: MATCH
+  Result: PASS
+
+Testing modified prompt...
+
+Modified prompt: sparse vs cold
+  Probe 1 | reference token: 317 | candidate token: 317 | RMSE: 0.000000000e+00
+  Probe 2 | reference token: 8548 | candidate token: 8548 | RMSE: 0.000000000e+00
+  Probe 3 | reference token: 62 | candidate token: 62 | RMSE: 0.000000000e+00
+  Probe 4 | reference token: 18 | candidate token: 18 | RMSE: 0.000000000e+00
+  Maximum logit error: 0.000000000e+00
+  Maximum RMSE: 0.000000000e+00
+  Top-1 matches: 4/4
+  Expected: MATCH
+  Result: PASS
+
+Sensitivity: original vs modified cold
+  Probe 1 | reference token: 317 | candidate token: 317 | RMSE: 1.049983472e+00
+  Probe 2 | reference token: 8548 | candidate token: 8548 | RMSE: 6.696359822e-01
+  Probe 3 | reference token: 62 | candidate token: 62 | RMSE: 4.099347428e-01
+  Probe 4 | reference token: 18 | candidate token: 18 | RMSE: 1.627277102e+00
+  Maximum logit error: 8.974448442e+00
+  Maximum RMSE: 1.627277102e+00
+  Top-1 matches: 4/4
+  Expected: DIFFERENCE
+  Result: PASS
+
+Testing deliberate stale KV reuse...
+
+NEGATIVE CONTROL: stale sparse vs cold
+  Probe 1 | reference token: 317 | candidate token: 317 | RMSE: 3.811860272e-01
+  Probe 2 | reference token: 8548 | candidate token: 8548 | RMSE: 1.907091110e-01
+  Probe 3 | reference token: 62 | candidate token: 62 | RMSE: 1.804394021e-01
+  Probe 4 | reference token: 18 | candidate token: 18 | RMSE: 1.683178113e+00
+  Maximum logit error: 8.788822412e+00
+  Maximum RMSE: 1.683178113e+00
+  Top-1 matches: 4/4
+  Expected: DIFFERENCE
+  Result: PASS
+
+========== FINAL CORRECTNESS ==========
+Passed checks: 6/6
+Prediction positions per check: 4
+Overall result: PASS
+=======================================
