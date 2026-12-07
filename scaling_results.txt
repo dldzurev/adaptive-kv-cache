@@ -1,0 +1,21 @@
+====== CALIBRATED PERFORMANCE MODEL ======
+Fitted hardware parameter: 15,220 tokens
+
+   Context     Reduction     Speedup      Evidence
+--------------------------------------------------
+        4K        7.64%      1.083x      Measured
+        8K       18.25%      1.223x      Measured
+       16K       26.88%      1.368x      Measured
+       32K       34.54%      1.528x      Measured
+       64K       40.58%      1.683x     Projected
+      128K       44.80%      1.812x     Projected
+      256K       47.26%      1.896x     Projected
+
+====== EXTRAPOLATION VALIDATION ======
+Training contexts: 4K, 8K, 16K
+Predicted 32K savings: 34.01%
+Measured 32K savings:  34.54%
+Prediction error: 0.53 pp
+
+Projections assume unchanged hardware behavior and cache placement.
+Memory limits, attention kernels, cache layout and thermal effects may invalidate long-context extrapolations.
