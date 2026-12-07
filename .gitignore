@@ -1,0 +1,11 @@
+# Downloaded benchmark datasets
+sample*.json
+data/
+
+# Python generated files
+__pycache__/
+*.pyc
+.venv/
+
+# macOS metadata
+.DS_Store
