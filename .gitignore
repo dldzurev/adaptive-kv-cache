@@ -1,11 +1,19 @@
-# Downloaded benchmark datasets
+# Raw inference engine logs
+*.log
+
+# Compiled executables
+/sparse_kv_bench
+/sparse_kv_correctness
+*.o
+*.dSYM/
+
+# Downloaded datasets and model weights
 sample*.json
 data/
+*.gguf
 
-# Python generated files
+# Python and macOS
 __pycache__/
 *.pyc
 .venv/
-
-# macOS metadata
 .DS_Store
