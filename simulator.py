@@ -285,7 +285,106 @@ def benchmark(requests, capacity_tokens=None):
         "runtime_seconds": elapsed,
     }
 
+# --------------------------------------------------
+# Cache miss analysis
+#
+# Replay the same requests through two caches:
+#   1. An unlimited cache that never forgets anything.
+#   2. A realistic cache with limited memory.
+#
+# Comparing their results helps us identify how much
+# improvement a smarter cache manager might achieve.
+# --------------------------------------------------
 
+def analyze_misses(requests, capacity_tokens):
+
+    capacity = capacity_tokens // BLOCK_SIZE
+    effective_capacity = capacity * BLOCK_SIZE
+
+    unlimited = PrefixCache()
+    limited = PrefixCache(capacity)
+
+    compulsory = 0
+    unavoidable_capacity = 0
+    potentially_avoidable = 0
+    actual_hits = 0
+    total_tokens = 0
+
+    for request in requests:
+
+        # Best possible reuse without memory limitations.
+        theoretical_hits = unlimited.access(request)
+
+        # Actual reuse achieved by our LRU cache.
+        hits = limited.access(request)
+
+        # cannot retain a prefix larger than the entire available cache.
+        bounded_hits = min(
+            theoretical_hits,
+            effective_capacity,
+        )
+
+        # New calculations we have never seen before.
+        compulsory += (
+            request.input_tokens - theoretical_hits
+        )
+
+        # Calculations that cannot fit in the cache.
+        unavoidable_capacity += (
+            theoretical_hits - bounded_hits
+        )
+
+        # Remaining gap between LRU and optimistic per-request upper bound.
+        potentially_avoidable += (
+            bounded_hits - hits
+        )
+
+        actual_hits += hits
+        total_tokens += request.input_tokens
+
+    # Ensure every input token is accounted for.
+    assert (
+        compulsory
+        + unavoidable_capacity
+        + potentially_avoidable
+        + actual_hits
+        == total_tokens
+    )
+
+    print(f"\nCache capacity: {effective_capacity:,} tokens")
+
+    categories = {
+        "Cache hits": actual_hits,
+        "Compulsory misses": compulsory,
+        "Unavoidable capacity misses": unavoidable_capacity,
+        "Potentially avoidable misses": potentially_avoidable,
+    }
+
+    for name, count in categories.items():
+
+        percentage = (
+            count / total_tokens * 100
+            if total_tokens
+            else 0
+        )
+
+        print(
+            f"  {name:<30}"
+            f"{count:>14,} "
+            f"({percentage:>6.2f}%)"
+        )
+
+    optimistic_ceiling = (
+        (actual_hits + potentially_avoidable)
+        / total_tokens
+        if total_tokens
+        else 0
+    )
+
+    print(
+        f"  Capacity-adjusted upper bound: "
+        f"{optimistic_ceiling:.2%}"
+    )
 # --------------------------------------------------
 # Correctness tests
 # --------------------------------------------------
@@ -433,7 +532,11 @@ def main():
                 f"  Capacity-induced lost hits: "
                 f"{lost_hits:,} tokens"
             )
+    # Determine where smarter eviction could help.
+    print("\n--- CACHE MISS ANALYSIS ---")
 
+    for budget in [131072, 262144, 524288]:
+        analyze_misses(requests, budget)
 
 if __name__ == "__main__":
     main()
