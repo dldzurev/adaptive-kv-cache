@@ -1,0 +1,12 @@
+Prompt tokens: 4097
+Retained tokens: 2048
+Batch size: 512
+Cold: 5717.61588 ms
+head: 3192.95692 ms | top-1 match: YES | max error: 0.00000 | RMSE: 0.00000
+sparse: 3052.58692 ms | top-1 match: YES | max error: 0.00000 | RMSE: 0.00000
+sparse: 3133.74175 ms | top-1 match: YES | max error: 0.00000 | RMSE: 0.00000
+head: 3505.25900 ms | top-1 match: YES | max error: 0.00000 | RMSE: 0.00000
+Mean head latency: 3349.10796 ms
+Mean sparse latency: 3093.16433 ms
+Latency reduction: 7.64214%
+Speedup: 1.08274x
