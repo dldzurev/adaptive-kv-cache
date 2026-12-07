@@ -1,0 +1,3843 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Sparse KV Caching on Consumer Hardware</title>
+
+<style>
+
+:root {
+    --background: #faf9f6;
+    --surface: #ffffff;
+    --text: #222320;
+    --secondary: #626660;
+    --muted: #858981;
+    --border: #dedfd8;
+    --accent: #27745d;
+    --accent-light: #e7f0e9;
+    --blue: #567895;
+    --blue-light: #e8eef3;
+    --orange: #c0874b;
+    --orange-light: #f5eadc;
+    --red: #ad534d;
+    --code: #252a29;
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI",
+            Helvetica, Arial, sans-serif;
+    --mono: "SFMono-Regular", Consolas, monospace;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 35px;
+}
+
+body {
+    margin: 0;
+    color: var(--text);
+    background: var(--background);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+    background: #cce3d4;
+}
+
+a {
+    color: var(--accent);
+    text-decoration: none;
+    text-underline-offset: 4px;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+nav {
+    max-width: 1220px;
+    margin: auto;
+    padding: 23px 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    gap: 20px;
+}
+
+.brand {
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.4px;
+}
+
+.nav-links {
+    display: flex;
+    gap: 24px;
+    font-size: 13px;
+}
+
+.nav-links a {
+    color: var(--secondary);
+}
+
+.hero {
+    max-width: 940px;
+    margin: 95px auto 55px;
+    padding: 0 26px;
+}
+
+.eyebrow {
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 1.7px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-bottom: 22px;
+}
+
+h1 {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: clamp(44px, 7vw, 76px);
+    line-height: 1.07;
+    letter-spacing: -3px;
+    margin: 0 0 26px;
+    max-width: 850px;
+}
+
+.subtitle {
+    max-width: 730px;
+    color: var(--secondary);
+    font-size: 21px;
+    line-height: 1.65;
+}
+
+.byline {
+    margin-top: 30px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+    font-size: 13px;
+    color: var(--secondary);
+}
+
+.avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #e2e7df;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.dot {
+    width: 4px;
+    height: 4px;
+    background: var(--muted);
+    border-radius: 50%;
+}
+
+.hero-results {
+    max-width: 890px;
+    margin: 45px auto 70px;
+    padding: 0 24px;
+}
+
+.metric-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    overflow: hidden;
+}
+
+.metric {
+    padding: 28px;
+}
+
+.metric + .metric {
+    border-left: 1px solid var(--border);
+}
+
+.metric-value {
+    display: block;
+    font-family: var(--serif);
+    font-size: clamp(30px, 5vw, 43px);
+    line-height: 1.2;
+    letter-spacing: -1.6px;
+    color: var(--accent);
+}
+
+.metric-label {
+    display: block;
+    font-size: 13px;
+    color: var(--secondary);
+    margin-top: 9px;
+    line-height: 1.5;
+}
+
+.hero-caption {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 12px;
+}
+
+.layout {
+    max-width: 1150px;
+    margin: auto;
+    padding: 0 26px;
+    display: grid;
+    grid-template-columns: 190px minmax(0, 780px);
+    gap: 55px;
+    justify-content: center;
+}
+
+aside {
+    align-self: start;
+    position: sticky;
+    top: 38px;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.toc-title {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+}
+
+aside a {
+    display: block;
+    color: var(--secondary);
+    padding: 7px 0 7px 12px;
+    border-left: 1px solid var(--border);
+}
+
+aside a:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    text-decoration: none;
+}
+
+article {
+    min-width: 0;
+}
+
+section {
+    margin-bottom: 64px;
+}
+
+h2 {
+    font-family: var(--serif);
+    font-size: 36px;
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: -1.1px;
+    margin: 0 0 24px;
+}
+
+h3 {
+    font-size: 20px;
+    letter-spacing: -0.45px;
+    line-height: 1.4;
+    margin: 34px 0 12px;
+    font-weight: 600;
+}
+
+p {
+    margin: 0 0 20px;
+}
+
+strong {
+    font-weight: 650;
+}
+
+ul, ol {
+    padding-left: 23px;
+    margin: 18px 0 24px;
+}
+
+li {
+    padding-left: 3px;
+    margin-bottom: 9px;
+}
+
+.section-number {
+    display: block;
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 11px;
+    letter-spacing: 1.8px;
+    margin-bottom: 12px;
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 45px 0;
+}
+
+.lead {
+    font-size: 19px;
+    line-height: 1.8;
+    color: #454944;
+}
+
+.callout {
+    background: #f0f1eb;
+    border-left: 3px solid var(--accent);
+    padding: 23px 27px;
+    margin: 28px 0;
+    font-size: 15px;
+}
+
+.callout p:last-child {
+    margin-bottom: 0;
+}
+
+.callout-title {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-weight: 700;
+    margin-bottom: 10px;
+    color: var(--accent);
+}
+
+figure {
+    margin: 30px 0;
+}
+
+.figure-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    overflow: hidden;
+}
+
+.figure-title {
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.3px;
+    margin-bottom: 4px;
+}
+
+.figure-subtitle {
+    font-size: 12px;
+    color: var(--secondary);
+    margin-bottom: 25px;
+}
+
+figcaption {
+    font-size: 12px;
+    color: var(--secondary);
+    line-height: 1.65;
+    margin-top: 12px;
+}
+
+svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+}
+
+.legend {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--secondary);
+    margin-top: 20px;
+}
+
+.legend-item {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+}
+
+.swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    display: inline-block;
+}
+
+.cached {
+    background: var(--accent);
+    color: white;
+}
+
+.recompute {
+    background: var(--orange-light);
+    color: #845726;
+}
+
+.original {
+    background: var(--blue-light);
+    color: #365975;
+}
+
+.evicted {
+    border: 1px dashed #b8bcb5;
+    background: #f5f6f2;
+    color: #8e948c;
+}
+
+.stale {
+    background: #f0d8d4;
+    color: #9b413b;
+}
+
+.diagram-row {
+    margin: 23px 0;
+}
+
+.diagram-label {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.diagram-note {
+    font-size: 12px;
+    color: var(--secondary);
+    margin-top: 7px;
+}
+
+.segments {
+    display: flex;
+    gap: 4px;
+    min-height: 45px;
+}
+
+.segment {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    border-radius: 5px;
+    min-width: 0;
+    padding: 9px 3px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.step {
+    padding-bottom: 19px;
+    margin-bottom: 19px;
+    border-bottom: 1px solid #eaebe6;
+}
+
+.step:last-child {
+    border-bottom: 0;
+    margin-bottom: 0;
+    padding-bottom: 0;
+}
+
+.step-heading {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 13px;
+}
+
+.step-index {
+    display: inline-grid;
+    place-items: center;
+    width: 25px;
+    height: 25px;
+    flex-shrink: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    font-size: 11px;
+    color: var(--secondary);
+}
+
+.code-block {
+    background: var(--code);
+    border-radius: 10px;
+    overflow: hidden;
+    margin: 24px 0;
+}
+
+.code-header {
+    color: #aebbb4;
+    background: #303735;
+    border-bottom: 1px solid #444d48;
+    padding: 10px 19px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    font-family: var(--mono);
+}
+
+pre {
+    margin: 0;
+    padding: 22px;
+    overflow-x: auto;
+    color: #edf2ed;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.85;
+    tab-size: 4;
+}
+
+code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+}
+
+p code, li code, td code {
+    background: #eeefe9;
+    padding: 3px 5px;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+}
+
+pre code {
+    font-size: inherit;
+}
+
+.comment {
+    color: #9aaba1;
+}
+
+.keyword {
+    color: #e6b9a0;
+}
+
+.function {
+    color: #a6d3b7;
+}
+
+.number {
+    color: #e3cd96;
+}
+
+.equation {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #f5f5f0;
+    padding: 25px 15px;
+    margin: 25px 0;
+    font-family: var(--serif);
+    font-size: clamp(18px, 4vw, 25px);
+    text-align: center;
+    overflow-x: auto;
+}
+
+.table-wrapper {
+    overflow-x: auto;
+    margin: 25px 0;
+}
+
+table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+}
+
+th {
+    font-size: 11px;
+    font-weight: 650;
+    color: var(--secondary);
+    padding: 13px 12px;
+    border-bottom: 1px solid #cfd2cb;
+    vertical-align: bottom;
+}
+
+td {
+    padding: 15px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+th:first-child,
+td:first-child {
+    padding-left: 0;
+}
+
+th:last-child,
+td:last-child {
+    padding-right: 0;
+}
+
+.num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.highlight {
+    color: var(--accent);
+    font-weight: 650;
+}
+
+.pass {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+}
+
+.chart-legend {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    margin-bottom: 24px;
+    color: var(--secondary);
+}
+
+.chart-group {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 13px;
+    margin-bottom: 22px;
+}
+
+.chart-label {
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.bar-pair {
+    display: grid;
+    gap: 6px;
+}
+
+.bar-line {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.bar-track {
+    flex: 1;
+    height: 22px;
+    border-radius: 3px;
+    background: #f2f3ef;
+    overflow: hidden;
+}
+
+.bar {
+    height: 100%;
+    border-radius: 3px;
+}
+
+.bar-value {
+    min-width: 59px;
+    text-align: right;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.baseline {
+    background: #a2b2bd;
+}
+
+.optimized {
+    background: var(--accent);
+}
+
+.chart-axis {
+    margin-left: 51px;
+    margin-right: 67px;
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.small-label {
+    font-size: 11px;
+    color: var(--secondary);
+}
+
+.sim-row {
+    margin: 20px 0;
+}
+
+.sim-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+
+.sim-track {
+    height: 24px;
+    border-radius: 4px;
+    background: #eef0ec;
+    overflow: hidden;
+}
+
+.sim-track > div {
+    height: 100%;
+    background: var(--blue);
+    border-radius: 4px;
+}
+
+.pipeline {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+
+.pipeline-item {
+    display: grid;
+    grid-template-columns: 35px 1fr;
+    gap: 15px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 17px;
+}
+
+.pipeline-number {
+    font-family: var(--serif);
+    color: var(--accent);
+    font-size: 23px;
+}
+
+.pipeline-item strong {
+    font-size: 14px;
+}
+
+.pipeline-item p {
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--secondary);
+    margin: 4px 0 0;
+}
+
+.references {
+    font-size: 13px;
+}
+
+.references li {
+    margin-bottom: 17px;
+}
+
+.references span {
+    display: block;
+    color: var(--secondary);
+}
+
+details {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin: 18px 0;
+    padding: 16px 20px;
+    background: var(--surface);
+}
+
+summary {
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+details p {
+    font-size: 14px;
+    color: var(--secondary);
+    margin-top: 15px;
+}
+
+footer {
+    max-width: 1050px;
+    margin: 20px auto 0;
+    border-top: 1px solid var(--border);
+    padding: 30px 26px 55px;
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+@media (max-width: 900px) {
+    .layout {
+        display: block;
+        max-width: 810px;
+    }
+
+    aside {
+        position: static;
+        display: none;
+    }
+
+    .hero {
+        margin-top: 65px;
+    }
+}
+
+@media (max-width: 550px) {
+    nav {
+        padding: 18px 20px;
+    }
+
+    .nav-links {
+        gap: 14px;
+        font-size: 11px;
+    }
+
+    .hero {
+        margin-top: 48px;
+    }
+
+    h1 {
+        letter-spacing: -1.7px;
+    }
+
+    h2 {
+        font-size: 30px;
+    }
+
+    .subtitle {
+        font-size: 18px;
+    }
+
+    .metric-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .metric {
+        padding: 21px 24px;
+    }
+
+    .metric + .metric {
+        border-left: 0;
+        border-top: 1px solid var(--border);
+    }
+
+    .metric-value {
+        font-size: 36px;
+    }
+
+    .figure-panel {
+        padding: 18px;
+    }
+
+    .segment {
+        font-size: 9px;
+    }
+
+    .chart-group {
+        grid-template-columns: 30px minmax(0, 1fr);
+        column-gap: 8px;
+    }
+
+    .chart-axis {
+        margin-left: 38px;
+    }
+
+    footer {
+        display: block;
+    }
+}
+
+@media print {
+    nav, aside {
+        display: none;
+    }
+
+    body {
+        background: white;
+    }
+
+    .layout {
+        display: block;
+    }
+
+    .hero {
+        margin-top: 20px;
+    }
+
+    figure, .metric-grid, .code-block {
+        break-inside: avoid;
+    }
+
+    * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<nav>
+    <a class="brand" href="#">Inference Research</a>
+
+    <div class="nav-links">
+        <a href="#results">Results</a>
+        <a href="#implementation">Implementation</a>
+        <a href="#reproduce">Reproduce</a>
+    </div>
+</nav>
+
+<header class="hero">
+
+    <div class="eyebrow">
+        Engineering research &nbsp;/&nbsp; Local inference
+    </div>
+
+    <h1>Not all cached tokens are created equal.</h1>
+
+    <p class="subtitle">
+        Exploring exact sparse KV-cache reconstruction on
+        consumer hardware, achieving up to 34.5% lower
+        reconstruction latency through an existing
+        inference-engine API.
+    </p>
+
+    <div class="byline">
+        <div class="avatar">DD</div>
+        <strong>Daniel Dzurevych</strong>
+        <div class="dot"></div>
+        <span>December 2026</span>
+        <div class="dot"></div>
+        <span>Technical research note</span>
+    </div>
+
+</header>
+
+<div class="hero-results">
+
+    <div class="metric-grid">
+
+        <div class="metric">
+            <span class="metric-value">34.54%</span>
+            <span class="metric-label">
+                Lower reconstruction latency<br>
+                at 32K context
+            </span>
+        </div>
+
+        <div class="metric">
+            <span class="metric-value">1.528&times;</span>
+            <span class="metric-label">
+                Measured speedup on<br>
+                Apple M4 Pro
+            </span>
+        </div>
+
+        <div class="metric">
+            <span class="metric-value">0.0</span>
+            <span class="metric-label">
+                Maximum observed logit error<br>
+                in valid correctness tests
+            </span>
+        </div>
+
+    </div>
+
+    <div class="hero-caption">
+        Qwen3 4B · llama.cpp · Metal · Equal persistent
+        KV-token retention budgets. Controlled reconstruction
+        benchmark, not an end-to-end serving comparison.
+    </div>
+
+</div>
+
+<div class="layout">
+
+<aside>
+    <div class="toc-title">On this page</div>
+
+    <a href="#overview">Overview</a>
+    <a href="#background">Understanding KV caching</a>
+    <a href="#problem">The limitation of prefix caching</a>
+    <a href="#research">Research and simulation</a>
+    <a href="#hypothesis">The sparse-cache hypothesis</a>
+    <a href="#implementation">Implementation</a>
+    <a href="#methodology">Experimental methodology</a>
+    <a href="#results">Hardware results</a>
+    <a href="#correctness">Correctness validation</a>
+    <a href="#interpretation">Interpreting the results</a>
+    <a href="#future">Future directions</a>
+    <a href="#reproduce">Reproducing the experiment</a>
+    <a href="#references">References</a>
+</aside>
+
+<article>
+
+<section id="overview">
+
+    <span class="section-number">01 / OVERVIEW</span>
+
+    <h2>Reducing computation, not just cache misses</h2>
+
+    <p class="lead">
+        As language-model applications become increasingly
+        agentic, the same growing conversation histories
+        are processed repeatedly. Reusing their previously
+        computed internal states is one of the most
+        important opportunities for reducing inference cost.
+    </p>
+
+    <p>
+        This project began with a straightforward question:
+        could a better cache eviction policy make local
+        language-model inference faster?
+    </p>
+
+    <p>
+        Initial experiments explored reuse prediction,
+        recomputation-aware eviction, selective admission
+        and alternative cache data structures. The results
+        suggested that improving conventional prefix caching
+        through increasingly sophisticated eviction
+        heuristics was difficult.
+    </p>
+
+    <p>
+        A more promising direction emerged when considering
+        not only <em>how many</em> cached tokens survive,
+        but <em>which positions</em> survive.
+    </p>
+
+    <p>
+        By retaining expensive later KV states and
+        reconstructing cheaper earlier states, a model
+        can potentially perform less computation even
+        when the number of cache misses remains unchanged.
+    </p>
+
+    <p>
+        This principle is related to recent sparse-cache
+        research, including Penelope and AsymCache.
+        The focus of this project is a lightweight
+        implementation on consumer hardware using
+        llama.cpp's existing sequence-management interface.
+    </p>
+
+    <div class="callout">
+        <div class="callout-title">Main finding</div>
+        <p>
+            A controlled prototype achieved a
+            <strong>34.54% reduction in measured
+            reconstruction latency at 32K context</strong>
+            on an Apple M4 Pro, with the same number of
+            retained KV tokens and no observed numerical
+            differences in its valid output-logit comparisons.
+            No inference-engine modifications or custom
+            GPU kernels were required.
+        </p>
+    </div>
+
+</section>
+
+<section id="background">
+
+    <span class="section-number">02 / BACKGROUND</span>
+
+    <h2>What does a KV cache actually store?</h2>
+
+    <p>
+        A transformer processes information using attention.
+        Each token produces query, key and value vectors
+        at each attention layer.
+    </p>
+
+    <p>
+        The query describes what information the current
+        token needs. Keys describe what information earlier
+        tokens contain, and values supply the information
+        that attention combines.
+    </p>
+
+    <div class="equation">
+        Attention(Q, K, V) =
+        softmax(QK<sup>T</sup> / &radic;d<sub>k</sub>)V
+    </div>
+
+    <p>
+        In an autoregressive transformer, a token can only
+        attend to itself and preceding tokens. Appending
+        another token does not change the valid key and
+        value states of earlier tokens.
+    </p>
+
+    <p>
+        This allows inference engines to store those states
+        in a key-value cache rather than recomputing them
+        every time a new token is generated.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Reusing previous attention states
+            </div>
+
+            <div class="figure-subtitle">
+                A simplified autoregressive inference sequence
+            </div>
+
+            <svg viewBox="0 0 640 285"
+                 role="img"
+                 aria-label="Previously processed tokens have cached key and value states, which the new token attends to.">
+
+                <defs>
+                    <marker id="arrow"
+                            markerWidth="8"
+                            markerHeight="8"
+                            refX="7" refY="3"
+                            orient="auto">
+                        <path d="M0 0 L7 3 L0 6"
+                              fill="#9ba59c"/>
+                    </marker>
+                </defs>
+
+                <g font-family="Arial, sans-serif"
+                   font-size="13"
+                   text-anchor="middle">
+
+                    <text x="77" y="20" fill="#777f77">
+                        Token 1
+                    </text>
+                    <text x="197" y="20" fill="#777f77">
+                        Token 2
+                    </text>
+                    <text x="317" y="20" fill="#777f77">
+                        Token 3
+                    </text>
+                    <text x="437" y="20" fill="#777f77">
+                        Token 4
+                    </text>
+                    <text x="557" y="20" fill="#27745d">
+                        New token
+                    </text>
+
+                    <g fill="#e8eef3" stroke="#a5b6c2">
+                        <rect x="28" y="35" width="98"
+                              height="44" rx="5"/>
+                        <rect x="148" y="35" width="98"
+                              height="44" rx="5"/>
+                        <rect x="268" y="35" width="98"
+                              height="44" rx="5"/>
+                        <rect x="388" y="35" width="98"
+                              height="44" rx="5"/>
+                    </g>
+
+                    <rect x="508" y="35" width="98"
+                          height="44" rx="5"
+                          fill="#27745d"/>
+
+                    <g fill="#365975" font-weight="600">
+                        <text x="77" y="62">The</text>
+                        <text x="197" y="62">model</text>
+                        <text x="317" y="62">reads</text>
+                        <text x="437" y="62">the</text>
+                    </g>
+
+                    <text x="557" y="62"
+                          fill="white" font-weight="600">
+                        prompt
+                    </text>
+
+                    <g stroke="#9ba59c"
+                       stroke-width="1.4"
+                       marker-end="url(#arrow)">
+                        <line x1="77" y1="79" x2="77" y2="115"/>
+                        <line x1="197" y1="79" x2="197" y2="115"/>
+                        <line x1="317" y1="79" x2="317" y2="115"/>
+                        <line x1="437" y1="79" x2="437" y2="115"/>
+                        <line x1="557" y1="79" x2="557" y2="115"/>
+                    </g>
+
+                    <g fill="#e7f0e9" stroke="#9ab7a7">
+                        <rect x="28" y="120" width="98"
+                              height="48" rx="5"/>
+                        <rect x="148" y="120" width="98"
+                              height="48" rx="5"/>
+                        <rect x="268" y="120" width="98"
+                              height="48" rx="5"/>
+                        <rect x="388" y="120" width="98"
+                              height="48" rx="5"/>
+                    </g>
+
+                    <g fill="#27745d" font-weight="600">
+                        <text x="77" y="149">K₁, V₁</text>
+                        <text x="197" y="149">K₂, V₂</text>
+                        <text x="317" y="149">K₃, V₃</text>
+                        <text x="437" y="149">K₄, V₄</text>
+                    </g>
+
+                    <rect x="508" y="120" width="98"
+                          height="48" rx="5"
+                          fill="#f5eadc" stroke="#d6b58f"/>
+
+                    <text x="557" y="149"
+                          fill="#845726" font-weight="600">
+                        Q₅, K₅, V₅
+                    </text>
+
+                    <g fill="none" stroke="#9ab7a7"
+                       stroke-width="1.4">
+                        <path d="M77 168 V194 H557 V168"/>
+                        <path d="M197 168 V194"/>
+                        <path d="M317 168 V194"/>
+                        <path d="M437 168 V194"/>
+                    </g>
+
+                    <rect x="138" y="221" width="360"
+                          height="42" rx="5"
+                          fill="#f4f5f0" stroke="#dedfd8"/>
+
+                    <text x="318" y="246"
+                          fill="#626660">
+                        Reuse earlier K/V rather than recompute them
+                    </text>
+
+                </g>
+
+            </svg>
+
+        </div>
+
+        <figcaption>
+            Figure 1. A KV cache preserves intermediate
+            attention states across autoregressive decoding
+            steps. Real models maintain these states at
+            multiple transformer layers.
+        </figcaption>
+    </figure>
+
+    <h3>Prefill versus decode</h3>
+
+    <p>
+        Language-model inference is typically divided into
+        two phases.
+    </p>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Phase</th>
+                    <th>Purpose</th>
+                    <th>Typical performance characteristics</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>Prefill</strong></td>
+                    <td>Process the input prompt and construct KV states.</td>
+                    <td>Parallel computation with substantial attention and matrix-multiplication work.</td>
+                </tr>
+                <tr>
+                    <td><strong>Decode</strong></td>
+                    <td>Generate successive output tokens.</td>
+                    <td>Sequential generation, often constrained by memory bandwidth.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p>
+        This project focuses on reducing the prefill work
+        required to reconstruct a previously processed
+        conversation after some of its cached states have
+        been evicted.
+    </p>
+
+</section>
+
+<section id="problem">
+
+    <span class="section-number">03 / THE PROBLEM</span>
+
+    <h2>The hidden limitation of prefix caching</h2>
+
+    <p>
+        Conventional prefix caching searches for the
+        longest matching beginning of a previously
+        processed prompt.
+    </p>
+
+    <p>
+        Consider an agent that submits an existing codebase,
+        accumulated tool results and a new instruction
+        to a language model. When the agent sends another
+        request, much of that context may remain unchanged.
+    </p>
+
+    <p>
+        A prefix cache can retain the common beginning and
+        recompute only the remaining tokens. However,
+        a prefix-only policy cannot independently preserve
+        a later region while evicting an earlier region.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Conventional cache reuse
+            </div>
+
+            <div class="figure-subtitle">
+                An illustrative 16K-token history
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    Previous request
+                </div>
+
+                <div class="segments">
+                    <div class="segment original" style="flex:2">
+                        System
+                    </div>
+                    <div class="segment original" style="flex:6">
+                        Codebase
+                    </div>
+                    <div class="segment original" style="flex:8">
+                        Tool results and history
+                    </div>
+                </div>
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    After cache pressure
+                </div>
+
+                <div class="segments">
+                    <div class="segment cached" style="flex:8">
+                        Retained prefix · 8K
+                    </div>
+                    <div class="segment evicted" style="flex:8">
+                        Evicted suffix · 8K
+                    </div>
+                </div>
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    When the conversation resumes
+                </div>
+
+                <div class="segments">
+                    <div class="segment cached" style="flex:8">
+                        Reuse
+                    </div>
+                    <div class="segment recompute" style="flex:8">
+                        Recompute
+                    </div>
+                </div>
+            </div>
+
+            <div class="legend">
+                <div class="legend-item">
+                    <span class="swatch cached"></span>
+                    Cached KV
+                </div>
+
+                <div class="legend-item">
+                    <span class="swatch recompute"></span>
+                    Recomputed KV
+                </div>
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 2. Prefix-only caching preserves the
+            beginning of a conversation and reconstructs
+            its missing suffix.
+        </figcaption>
+    </figure>
+
+    <p>
+        The important observation is that token positions
+        are not necessarily equally expensive to reconstruct.
+        Later tokens have a larger preceding attention
+        context, which can increase their computational cost.
+    </p>
+
+    <p>
+        Consequently, two caching strategies with identical
+        hit rates can have different inference latencies.
+    </p>
+
+</section>
+
+<section id="research">
+
+    <span class="section-number">04 / RESEARCH PROCESS</span>
+
+    <h2>Searching for a better cache policy</h2>
+
+    <p>
+        Before implementing GPU inference experiments,
+        the project investigated cache policies using
+        real agentic conversation traces published by
+        SemiAnalysis for its AgentX benchmark.
+    </p>
+
+    <p>
+        These traces expose request timing, token counts
+        and hashed token blocks, allowing cache-reuse
+        experiments without needing the original
+        conversation text.
+    </p>
+
+    <div class="metric-grid" style="margin:28px 0">
+
+        <div class="metric">
+            <span class="metric-value">2,002</span>
+            <span class="metric-label">
+                Requests in the final development trace set
+            </span>
+        </div>
+
+        <div class="metric">
+            <span class="metric-value">262.8M</span>
+            <span class="metric-label">
+                Input tokens across those requests
+            </span>
+        </div>
+
+        <div class="metric">
+            <span class="metric-value">32</span>
+            <span class="metric-label">
+                Conversation traces in four batches
+            </span>
+        </div>
+
+    </div>
+
+    <p>
+        A simulator represented each 64-token block
+        using its exact prefix ancestry and isolated
+        different conversation and model namespaces.
+        Requests were replayed chronologically under
+        a shared cache capacity.
+    </p>
+
+    <h3>Initial policy experiments</h3>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Approach</th>
+                    <th>Mechanism</th>
+                    <th>Finding</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>LRU</td>
+                    <td>Evict least recently used eligible prefix blocks.</td>
+                    <td>Strong reference baseline.</td>
+                </tr>
+                <tr>
+                    <td>Reuse prediction</td>
+                    <td>Estimate future reuse from observed access intervals.</td>
+                    <td>Workload-dependent improvements.</td>
+                </tr>
+                <tr>
+                    <td>Cost-aware eviction</td>
+                    <td>Favor blocks that are expensive to recompute.</td>
+                    <td>Insufficiently consistent within prefix constraints.</td>
+                </tr>
+                <tr>
+                    <td>Selective admission</td>
+                    <td>Limit pollution from new or growing conversations.</td>
+                    <td>Some benefits, but regressions on other workloads.</td>
+                </tr>
+                <tr>
+                    <td>Frequency-based admission</td>
+                    <td>Use compact access-history summaries.</td>
+                    <td>No convincing universal improvement established.</td>
+                </tr>
+                <tr>
+                    <td>Compressed radix tree</td>
+                    <td>Group consecutive blocks with shared recency.</td>
+                    <td>Faster Python metadata operations with exact LRU behavior.</td>
+                </tr>
+                <tr>
+                    <td><strong>Sparse retention</strong></td>
+                    <td>Allow non-contiguous KV residency.</td>
+                    <td class="highlight">Promising reduction in modeled recomputation work.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p>
+        A compressed radix-tree implementation also passed
+        200,000 randomized request checks against the
+        reference LRU behavior. This improved simulator
+        efficiency, but did not itself reduce model
+        computation or establish GPU acceleration.
+    </p>
+
+    <h3>Changing the objective</h3>
+
+    <p>
+        Cache hit rate alone was proving to be an
+        insufficient optimization objective. Instead,
+        the simulator began evaluating a position-weighted
+        approximation of prefill work.
+    </p>
+
+    <div class="equation">
+        W = &sum;<sub>i &isin; M</sub>
+        (1 + i / S)
+    </div>
+
+    <p class="small-label">
+        M is the set of missing token positions.
+        S is a scaling parameter controlling the relative
+        weight assigned to attention-related computation.
+    </p>
+
+    <p>
+        The primary simulations used S = 32,768.
+        This is a simplified computational proxy, not
+        a calibrated measurement of GPU execution time.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Estimated computation saved in trace replay
+            </div>
+
+            <div class="figure-subtitle">
+                Sparse head-and-tail LRU versus prefix-only LRU
+            </div>
+
+            <div class="sim-row">
+                <div class="sim-label">
+                    <span>256K shared cache budget</span>
+                    <strong>33.55%</strong>
+                </div>
+                <div class="sim-track">
+                    <div style="width:67.1%"></div>
+                </div>
+            </div>
+
+            <div class="sim-row">
+                <div class="sim-label">
+                    <span>512K shared cache budget</span>
+                    <strong>18.74%</strong>
+                </div>
+                <div class="sim-track">
+                    <div style="width:37.48%"></div>
+                </div>
+            </div>
+
+            <div class="sim-row">
+                <div class="sim-label">
+                    <span>Overall pooled reduction</span>
+                    <strong>30.00%</strong>
+                </div>
+                <div class="sim-track">
+                    <div style="width:60%"></div>
+                </div>
+            </div>
+
+            <div style="display:flex;
+                        justify-content:space-between;
+                        color:#858981;font-size:10px">
+                <span>0%</span>
+                <span>25%</span>
+                <span>50%</span>
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 3. Development-only results across
+            four conversation batches, two arrival
+            schedules and two cache capacities. The
+            percentages represent reductions in modeled
+            work, not measured inference latency.
+        </figcaption>
+    </figure>
+
+    <p>
+        The improvement was positive in all 16 evaluated
+        development configurations, ranging from 3.59%
+        to 49.70% against prefix-only LRU.
+    </p>
+
+    <p>
+        Interestingly, sparse retention increased the
+        pooled number of uncached tokens by approximately
+        0.21%. Its potential advantage therefore came
+        from the positions of the missing tokens,
+        rather than their quantity.
+    </p>
+
+    <details>
+        <summary>Simulation sensitivity and limitations</summary>
+
+        <p>
+            The pooled estimated work reduction was
+            32.78% at S = 16,384, 30.00% at S = 32,768,
+            and 19.86% at S = 131,072. Removing the
+            position-dependent term eliminated the advantage.
+        </p>
+
+        <p>
+            The trace replay was atomic and excluded
+            real GPU scheduling, active decoding,
+            transient KV allocation, page transfers
+            and kernel overhead. These results were
+            used to motivate the hardware experiment,
+            not to establish deployment performance.
+            Held-out validation of sparse placement
+            remains future work.
+        </p>
+    </details>
+
+</section>
+
+<section id="hypothesis">
+
+    <span class="section-number">05 / THE HYPOTHESIS</span>
+
+    <h2>Why retain the tail?</h2>
+
+    <p>
+        Consider the amount of attention computation
+        required at different token positions.
+    </p>
+
+    <p>
+        Under full causal attention, the token at
+        position i can attend to approximately i + 1
+        tokens. Earlier tokens have short attention
+        histories, while later tokens have longer ones.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Position-dependent attention work
+            </div>
+
+            <div class="figure-subtitle">
+                Conceptual illustration of full causal attention
+            </div>
+
+            <svg viewBox="0 0 640 300"
+                 role="img"
+                 aria-label="Attention work increases with token position. A sparse policy recomputes an earlier region instead of a later region.">
+
+                <g stroke="#e4e6e0"
+                   stroke-dasharray="4 4">
+                    <line x1="65" y1="60" x2="606" y2="60"/>
+                    <line x1="65" y1="115" x2="606" y2="115"/>
+                    <line x1="65" y1="170" x2="606" y2="170"/>
+                    <line x1="65" y1="225" x2="606" y2="225"/>
+                </g>
+
+                <path d="M65 245 L606 35 L606 245 Z"
+                      fill="#e7f0e9"/>
+
+                <path d="M336 140 L606 35 L606 245
+                         L336 245 Z"
+                      fill="#c0874b"
+                      opacity="0.22"/>
+
+                <path d="M133 219 L403 114 L403 245
+                         L133 245 Z"
+                      fill="#27745d"
+                      opacity="0.22"/>
+
+                <path d="M65 245 L606 35"
+                      stroke="#27745d"
+                      stroke-width="3"
+                      fill="none"/>
+
+                <g stroke="#8f978e">
+                    <line x1="65" y1="35" x2="65" y2="245"/>
+                    <line x1="65" y1="245" x2="606" y2="245"/>
+                </g>
+
+                <g font-family="Arial, sans-serif"
+                   font-size="11" fill="#626660">
+
+                    <text x="65" y="263"
+                          text-anchor="middle">0</text>
+
+                    <text x="336" y="263"
+                          text-anchor="middle">N/2</text>
+
+                    <text x="606" y="263"
+                          text-anchor="middle">N</text>
+
+                    <text x="336" y="290"
+                          text-anchor="middle">
+                        Token position
+                    </text>
+
+                    <text transform="translate(17 145) rotate(-90)"
+                          text-anchor="middle">
+                        Attention work per token
+                    </text>
+
+                    <text x="483" y="70" fill="#99692f">
+                        Expensive suffix
+                    </text>
+
+                    <text x="172" y="194" fill="#27745d">
+                        Cheaper earlier region
+                    </text>
+
+                </g>
+            </svg>
+
+        </div>
+
+        <figcaption>
+            Figure 4. The theoretical attention-work
+            relationship motivates retaining later KV
+            states. Actual GPU costs also depend on
+            batching, kernels, memory layout and model
+            architecture.
+        </figcaption>
+    </figure>
+
+    <p>
+        If every cached token consumes approximately
+        the same amount of KV memory, retaining later
+        positions may preserve more computation per
+        byte of cache.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Equal cache budgets, different placement
+            </div>
+
+            <div class="figure-subtitle">
+                16,384 previous tokens · 8,192 retained
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    Conventional prefix cache
+                </div>
+
+                <div class="segments">
+                    <div class="segment cached" style="flex:8">
+                        Retain 8,192
+                    </div>
+                    <div class="segment recompute" style="flex:8">
+                        Recompute 8,192
+                    </div>
+                </div>
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    Sparse head-and-tail cache
+                </div>
+
+                <div class="segments">
+                    <div class="segment cached" style="flex:2">
+                        Head<br>2,048
+                    </div>
+                    <div class="segment recompute" style="flex:8">
+                        Recompute 8,192
+                    </div>
+                    <div class="segment cached" style="flex:6">
+                        Tail<br>6,144
+                    </div>
+                </div>
+            </div>
+
+            <div class="legend">
+                <div class="legend-item">
+                    <span class="swatch cached"></span>
+                    Retained computation
+                </div>
+                <div class="legend-item">
+                    <span class="swatch recompute"></span>
+                    Recomputed region
+                </div>
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 5. Both policies reconstruct the
+            same number of missing history tokens.
+            Sparse placement shifts that computation
+            toward earlier positions.
+        </figcaption>
+    </figure>
+
+    <h3>Is the retained suffix still valid?</h3>
+
+    <p>
+        Yes, under an important condition: the original
+        token history must remain unchanged.
+    </p>
+
+    <p>
+        Evicting a cached state does not change the
+        mathematical computation that originally produced
+        it. If the missing preceding states are reconstructed
+        using the same inputs, positions and model, the
+        original suffix remains valid.
+    </p>
+
+    <p>
+        This is fundamentally different from dropping
+        tokens from the model's attention context.
+        The objective is to reconstruct the complete,
+        correct context before continuing inference.
+    </p>
+
+    <div class="callout">
+        <div class="callout-title">Correctness invariant</div>
+        <p>
+            Every retained KV state must correspond to
+            the same original token-prefix ancestry,
+            model configuration and positional encoding.
+            A matching suffix string alone is not enough.
+        </p>
+    </div>
+
+</section>
+
+<section id="implementation">
+
+    <span class="section-number">06 / IMPLEMENTATION</span>
+
+    <h2>Sparse reconstruction without engine modifications</h2>
+
+    <p>
+        Implementing non-contiguous caching might appear
+        to require a new attention kernel or a modified
+        KV allocator. However, llama.cpp already provides
+        primitives for manipulating ownership of cached
+        token states.
+    </p>
+
+    <p>
+        A sequence ID identifies which logical sequence
+        owns or can access a cached state. Within a
+        compatible unified KV stream, the engine can
+        associate existing cache cells with another
+        sequence ID through metadata updates.
+    </p>
+
+    <p>
+        The prototype exploits this functionality to
+        temporarily isolate the retained suffix while
+        reconstructing the missing earlier positions.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Sequence-ID reassignment
+            </div>
+
+            <div class="figure-subtitle">
+                Temporarily isolate the tail, rebuild the gap,
+                then restore ownership
+            </div>
+
+            <div class="step">
+
+                <div class="step-heading">
+                    <span class="step-index">1</span>
+                    Populate the original sequence
+                </div>
+
+                <div class="segments">
+                    <div class="segment original" style="flex:2">
+                        Head
+                    </div>
+                    <div class="segment original" style="flex:8">
+                        Middle
+                    </div>
+                    <div class="segment original" style="flex:6">
+                        Tail
+                    </div>
+                </div>
+
+                <div class="diagram-note">
+                    All KV states initially belong to
+                    sequence 0.
+                </div>
+
+            </div>
+
+            <div class="step">
+
+                <div class="step-heading">
+                    <span class="step-index">2</span>
+                    Preserve the tail
+                </div>
+
+                <div class="segments">
+                    <div class="segment original" style="flex:2">
+                        Head
+                    </div>
+                    <div class="segment original" style="flex:8">
+                        Middle
+                    </div>
+                    <div class="segment cached" style="flex:6">
+                        IDs: 0, 1
+                    </div>
+                </div>
+
+                <div class="diagram-note">
+                    Give the suffix an additional ownership ID.
+                </div>
+
+            </div>
+
+            <div class="step">
+
+                <div class="step-heading">
+                    <span class="step-index">3</span>
+                    Evict the middle
+                </div>
+
+                <div class="segments">
+                    <div class="segment cached" style="flex:2">
+                        ID 0
+                    </div>
+                    <div class="segment evicted" style="flex:8">
+                        Missing KV states
+                    </div>
+                    <div class="segment cached" style="flex:6">
+                        ID 1
+                    </div>
+                </div>
+
+                <div class="diagram-note">
+                    Remove sequence 0's ownership after the
+                    head. The suffix survives under sequence 1.
+                </div>
+
+            </div>
+
+            <div class="step">
+
+                <div class="step-heading">
+                    <span class="step-index">4</span>
+                    Reconstruct the missing region
+                </div>
+
+                <div class="segments">
+                    <div class="segment cached" style="flex:2">
+                        ID 0
+                    </div>
+                    <div class="segment recompute" style="flex:8">
+                        Recompute under ID 0
+                    </div>
+                    <div class="segment cached" style="flex:6">
+                        ID 1
+                    </div>
+                </div>
+
+                <div class="diagram-note">
+                    The suffix remains isolated while the
+                    engine processes the earlier positions.
+                </div>
+
+            </div>
+
+            <div class="step">
+
+                <div class="step-heading">
+                    <span class="step-index">5</span>
+                    Restore the complete context
+                </div>
+
+                <div class="segments">
+                    <div class="segment cached" style="flex:16">
+                        Complete KV state · Sequence 0
+                    </div>
+                </div>
+
+                <div class="diagram-note">
+                    Restore the suffix's original ownership
+                    and remove the temporary sequence ID.
+                </div>
+
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 6. The prototype uses logical ownership
+            changes to support non-contiguous retention
+            through existing llama.cpp memory operations.
+        </figcaption>
+    </figure>
+
+    <h3>Configuring the inference engine</h3>
+
+    <p>
+        The implementation uses two logical sequences
+        sharing one unified KV buffer. Both caching
+        strategies receive the same context configuration.
+    </p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>sparse_kv_bench.cpp</span>
+            <span>C++</span>
+        </div>
+<pre><code><span class="keyword">auto</span> cp = llama_context_default_params();
+
+<span class="comment">// Working context, including reconstruction space.</span>
+cp.n_ctx = 2 * PAST;
+
+cp.n_batch  = BATCH;
+cp.n_ubatch = BATCH;
+
+<span class="comment">// Sequence 0: active inference.
+// Sequence 1: temporary suffix ownership.</span>
+cp.n_seq_max = <span class="number">2</span>;
+cp.kv_unified = <span class="keyword">true</span>;
+
+llama_context* ctx =
+    <span class="function">llama_init_from_model</span>(model, cp);</code></pre>
+    </div>
+
+    <h3>Conventional prefix reconstruction</h3>
+
+    <p>
+        The reference strategy retains the first KEEP
+        tokens and removes the remainder. The missing
+        suffix is then evaluated at its original positions.
+    </p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Prefix baseline · Core operations</span>
+            <span>C++</span>
+        </div>
+<pre><code><span class="keyword">auto</span> mem = llama_get_memory(ctx);
+
+<span class="comment">// Retain the first KEEP tokens.</span>
+llama_memory_seq_rm(mem, <span class="number">0</span>, KEEP, -<span class="number">1</span>);
+
+<span class="comment">// Reconstruct the missing suffix.</span>
+<span class="function">evaluate</span>(ctx, tokens, KEEP, PAST);</code></pre>
+    </div>
+
+    <h3>Sparse reconstruction</h3>
+
+    <p>
+        The sparse strategy retains a small anchor
+        at the beginning and allocates the remainder
+        of the retention budget to the tail.
+    </p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Sparse reconstruction · Core operations</span>
+            <span>C++</span>
+        </div>
+<pre><code><span class="keyword">int</span> tail_length = KEEP - ANCHOR;
+<span class="keyword">int</span> tail_start = PAST - tail_length;
+
+<span class="comment">// 1. Preserve suffix states under sequence 1.</span>
+llama_memory_seq_cp(
+    mem, <span class="number">0</span>, <span class="number">1</span>, tail_start, PAST
+);
+
+<span class="comment">// 2. Remove sequence 0's ownership after the head.</span>
+llama_memory_seq_rm(
+    mem, <span class="number">0</span>, ANCHOR, -<span class="number">1</span>
+);
+
+<span class="comment">// 3. Recompute only the missing middle.</span>
+<span class="function">evaluate</span>(
+    ctx, tokens, ANCHOR, tail_start
+);
+
+<span class="comment">// 4. Restore the preserved suffix.</span>
+llama_memory_seq_cp(
+    mem, <span class="number">1</span>, <span class="number">0</span>, tail_start, PAST
+);
+
+<span class="comment">// 5. Remove temporary sequence ownership.</span>
+llama_memory_seq_rm(mem, <span class="number">1</span>, -<span class="number">1</span>, -<span class="number">1</span>);</code></pre>
+    </div>
+
+    <p class="small-label">
+        Excerpts omit error handling and position checks
+        for readability. The benchmark implementation
+        includes these checks.
+    </p>
+
+    <h3>Preserving absolute token positions</h3>
+
+    <p>
+        During reconstruction, each evaluated token retains
+        its original position. This is necessary to preserve
+        the positional encoding and attention relationships
+        of the original context.
+    </p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Token evaluation</span>
+            <span>C++</span>
+        </div>
+<pre><code><span class="comment">// Evaluate selected tokens at their original positions.</span>
+batch.token[i] = tokens[pos];
+batch.pos[i] = pos;
+
+batch.n_seq_id[i] = <span class="number">1</span>;
+batch.seq_id[i][<span class="number">0</span>] = <span class="number">0</span>;
+
+<span class="comment">// Run the standard inference engine.</span>
+llama_decode(ctx, batch);
+
+<span class="comment">// Wait for asynchronous GPU work to complete.</span>
+llama_synchronize(ctx);</code></pre>
+    </div>
+
+    <p>
+        The upstream llama.cpp implementation supports
+        sequence ownership updates without copying KV
+        tensor data when the source and destination
+        sequences share the same underlying stream.
+        The prototype uses this public interface rather
+        than introducing a new Metal attention kernel.
+    </p>
+
+</section>
+
+<section id="methodology">
+
+    <span class="section-number">07 / EXPERIMENTAL METHODOLOGY</span>
+
+    <h2>Moving from simulation to real inference</h2>
+
+    <p>
+        The hardware experiment was designed to isolate
+        the effect of cache placement while controlling
+        model, input content, retained-token count and
+        inference batch size.
+    </p>
+
+    <div class="table-wrapper">
+        <table>
+            <tbody>
+                <tr>
+                    <td><strong>Hardware</strong></td>
+                    <td>Apple M4 Pro, 48 GB unified memory</td>
+                </tr>
+                <tr>
+                    <td><strong>Model</strong></td>
+                    <td>Qwen3 4B, quantized GGUF weights</td>
+                </tr>
+                <tr>
+                    <td><strong>Inference engine</strong></td>
+                    <td>llama.cpp 1.1.1</td>
+                </tr>
+                <tr>
+                    <td><strong>Compute backend</strong></td>
+                    <td>ggml 1.2.0, Metal</td>
+                </tr>
+                <tr>
+                    <td><strong>History lengths</strong></td>
+                    <td>4,096–32,768 tokens</td>
+                </tr>
+                <tr>
+                    <td><strong>Batch size</strong></td>
+                    <td>512 tokens</td>
+                </tr>
+                <tr>
+                    <td><strong>Persistent retention</strong></td>
+                    <td>50% of previous input tokens</td>
+                </tr>
+                <tr>
+                    <td><strong>Sparse placement</strong></td>
+                    <td>12.5% head, 37.5% tail</td>
+                </tr>
+                <tr>
+                    <td><strong>Context allocation</strong></td>
+                    <td>2 &times; history length, identical between strategies</td>
+                </tr>
+                <tr>
+                    <td><strong>Repetitions</strong></td>
+                    <td>2 paired trials at 4K; 4 each at 8K, 16K and 32K</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h3>Benchmark procedure</h3>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="pipeline">
+
+                <div class="pipeline-item">
+                    <div class="pipeline-number">01</div>
+                    <div>
+                        <strong>Generate a deterministic prompt</strong>
+                        <p>
+                            Construct source-code-like text
+                            and tokenize it using the model's
+                            own vocabulary.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="pipeline-item">
+                    <div class="pipeline-number">02</div>
+                    <div>
+                        <strong>Establish a cold reference</strong>
+                        <p>
+                            Evaluate the prompt without
+                            reusing any cached states.
+                            Copy the complete output logits.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="pipeline-item">
+                    <div class="pipeline-number">03</div>
+                    <div>
+                        <strong>Populate the previous history</strong>
+                        <p>
+                            Recreate the fully cached original
+                            context before each measured strategy.
+                            This setup is excluded from the timer.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="pipeline-item">
+                    <div class="pipeline-number">04</div>
+                    <div>
+                        <strong>Apply the retention strategy</strong>
+                        <p>
+                            Retain exactly half of the previous
+                            KV-token states using either prefix
+                            or sparse placement.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="pipeline-item">
+                    <div class="pipeline-number">05</div>
+                    <div>
+                        <strong>Reconstruct and synchronize</strong>
+                        <p>
+                            Recompute the missing region,
+                            restore the complete context and
+                            evaluate one additional token.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="pipeline-item">
+                    <div class="pipeline-number">06</div>
+                    <div>
+                        <strong>Compare latency and logits</strong>
+                        <p>
+                            Measure elapsed time and compare
+                            every vocabulary logit against
+                            the cold reference.
+                        </p>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <figcaption>
+            Figure 7. Each trial measures reconstruction
+            after a fully populated cache. The initial
+            history population is not counted as part
+            of reconstruction latency.
+        </figcaption>
+    </figure>
+
+    <p>
+        The expanded 8K–32K benchmark included strategy-specific
+        warm-up runs and alternated execution order to reduce
+        timing bias. The initial 4K result came from the
+        earlier, two-repetition proof of concept.
+    </p>
+
+    <div class="callout">
+        <div class="callout-title">What is being measured?</div>
+        <p>
+            The timer covers cache manipulation,
+            missing-state reconstruction, GPU
+            synchronization and the final prediction
+            evaluation. Model loading and previous-history
+            population are excluded. This is not a complete
+            multi-user serving or request-queue benchmark.
+        </p>
+    </div>
+
+</section>
+
+<section id="results">
+
+    <span class="section-number">08 / HARDWARE RESULTS</span>
+
+    <h2>Up to 34.5% lower reconstruction latency</h2>
+
+    <p class="lead">
+        Sparse reconstruction was faster in every
+        measured paired trial, with the observed
+        improvement increasing from 7.64% at 4K
+        context to 34.54% at 32K.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Mean reconstruction latency
+            </div>
+
+            <div class="figure-subtitle">
+                Seconds · Lower is better
+            </div>
+
+            <div class="chart-legend">
+                <div class="legend-item">
+                    <span class="swatch baseline"></span>
+                    Conventional prefix cache
+                </div>
+
+                <div class="legend-item">
+                    <span class="swatch optimized"></span>
+                    Sparse cache
+                </div>
+            </div>
+
+            <div class="chart-group">
+                <div class="chart-label">4K</div>
+
+                <div class="bar-pair">
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar baseline"
+                                 style="width:4.186%"></div>
+                        </div>
+                        <span class="bar-value">3.35 s</span>
+                    </div>
+
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar optimized"
+                                 style="width:3.866%"></div>
+                        </div>
+                        <span class="bar-value">3.09 s</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chart-group">
+                <div class="chart-label">8K</div>
+
+                <div class="bar-pair">
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar baseline"
+                                 style="width:11.190%"></div>
+                        </div>
+                        <span class="bar-value">8.95 s</span>
+                    </div>
+
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar optimized"
+                                 style="width:9.148%"></div>
+                        </div>
+                        <span class="bar-value">7.32 s</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chart-group">
+                <div class="chart-label">16K</div>
+
+                <div class="bar-pair">
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar baseline"
+                                 style="width:33.159%"></div>
+                        </div>
+                        <span class="bar-value">26.53 s</span>
+                    </div>
+
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar optimized"
+                                 style="width:24.247%"></div>
+                        </div>
+                        <span class="bar-value">19.40 s</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chart-group">
+                <div class="chart-label">32K</div>
+
+                <div class="bar-pair">
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar baseline"
+                                 style="width:88.350%"></div>
+                        </div>
+                        <span class="bar-value">70.68 s</span>
+                    </div>
+
+                    <div class="bar-line">
+                        <div class="bar-track">
+                            <div class="bar optimized"
+                                 style="width:57.830%"></div>
+                        </div>
+                        <span class="bar-value">46.26 s</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="chart-axis">
+                <span>0</span>
+                <span>20</span>
+                <span>40</span>
+                <span>60</span>
+                <span>80 s</span>
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 8. Measured reconstruction latency
+            using Qwen3 4B on Apple M4 Pro. All comparisons
+            retain the same number of previous KV-token
+            states within each context length.
+        </figcaption>
+    </figure>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Benefits increase with context length
+            </div>
+
+            <div class="figure-subtitle">
+                Mean percentage reduction in measured latency
+            </div>
+
+            <svg viewBox="0 0 640 335"
+                 role="img"
+                 aria-label="Latency reductions of 7.64 percent at 4K, 18.25 percent at 8K, 26.88 percent at 16K, and 34.54 percent at 32K.">
+
+                <defs>
+                    <linearGradient id="area-gradient"
+                                    x1="0" y1="0"
+                                    x2="0" y2="1">
+                        <stop offset="0%"
+                              stop-color="#27745d"
+                              stop-opacity="0.19"/>
+                        <stop offset="100%"
+                              stop-color="#27745d"
+                              stop-opacity="0.015"/>
+                    </linearGradient>
+                </defs>
+
+                <g stroke="#e2e5de"
+                   stroke-dasharray="4 4">
+                    <line x1="65" y1="45" x2="600" y2="45"/>
+                    <line x1="65" y1="105" x2="600" y2="105"/>
+                    <line x1="65" y1="165" x2="600" y2="165"/>
+                    <line x1="65" y1="225" x2="600" y2="225"/>
+                    <line x1="65" y1="285" x2="600" y2="285"/>
+                </g>
+
+                <g font-family="Arial, sans-serif"
+                   font-size="11" fill="#626660"
+                   text-anchor="end">
+                    <text x="51" y="49">40%</text>
+                    <text x="51" y="109">30%</text>
+                    <text x="51" y="169">20%</text>
+                    <text x="51" y="229">10%</text>
+                    <text x="51" y="289">0%</text>
+                </g>
+
+                <path d="M90 239.16
+                         L255 175.5
+                         L420 123.72
+                         L585 77.76
+                         L585 285
+                         L90 285 Z"
+                      fill="url(#area-gradient)"/>
+
+                <path d="M90 239.16
+                         L255 175.5
+                         L420 123.72
+                         L585 77.76"
+                      fill="none"
+                      stroke="#27745d"
+                      stroke-width="3.5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"/>
+
+                <g fill="#27745d"
+                   stroke="white"
+                   stroke-width="3">
+                    <circle cx="90" cy="239.16" r="6"/>
+                    <circle cx="255" cy="175.5" r="6"/>
+                    <circle cx="420" cy="123.72" r="6"/>
+                    <circle cx="585" cy="77.76" r="6"/>
+                </g>
+
+                <g font-family="Arial, sans-serif"
+                   font-size="14"
+                   fill="#27745d"
+                   font-weight="600"
+                   text-anchor="middle">
+                    <text x="90" y="221">7.64%</text>
+                    <text x="255" y="157">18.25%</text>
+                    <text x="420" y="105">26.88%</text>
+                    <text x="585" y="59">34.54%</text>
+                </g>
+
+                <g font-family="Arial, sans-serif"
+                   font-size="12" fill="#626660"
+                   text-anchor="middle">
+                    <text x="90" y="308">4K</text>
+                    <text x="255" y="308">8K</text>
+                    <text x="420" y="308">16K</text>
+                    <text x="585" y="308">32K</text>
+                </g>
+
+            </svg>
+
+        </div>
+
+        <figcaption>
+            Figure 9. Observed mean latency reduction
+            at progressively doubled context lengths.
+            Connecting lines illustrate the measured
+            trend and do not imply performance at
+            untested context lengths.
+        </figcaption>
+    </figure>
+
+    <h3>Complete benchmark results</h3>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Context</th>
+                    <th class="num">Cold</th>
+                    <th class="num">Prefix</th>
+                    <th class="num">Sparse</th>
+                    <th class="num">Reduction</th>
+                    <th class="num">Speedup</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                <tr>
+                    <td>4K</td>
+                    <td class="num">5.72 s</td>
+                    <td class="num">3.35 s</td>
+                    <td class="num">3.09 s</td>
+                    <td class="num highlight">7.64%</td>
+                    <td class="num">1.083&times;</td>
+                </tr>
+
+                <tr>
+                    <td>8K</td>
+                    <td class="num">13.14 s</td>
+                    <td class="num">8.95 s</td>
+                    <td class="num">7.32 s</td>
+                    <td class="num highlight">18.25%</td>
+                    <td class="num">1.223&times;</td>
+                </tr>
+
+                <tr>
+                    <td>16K</td>
+                    <td class="num">35.32 s</td>
+                    <td class="num">26.53 s</td>
+                    <td class="num">19.40 s</td>
+                    <td class="num highlight">26.88%</td>
+                    <td class="num">1.368&times;</td>
+                </tr>
+
+                <tr style="background:#edf3ed">
+                    <td><strong>32K</strong></td>
+                    <td class="num">98.46 s</td>
+                    <td class="num">70.68 s</td>
+                    <td class="num">46.26 s</td>
+                    <td class="num highlight">34.54%</td>
+                    <td class="num highlight">1.528&times;</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h3>Consistency across repetitions</h3>
+
+    <p>
+        At 32K, the performance advantage was not driven
+        by a single anomalously fast measurement.
+        All four paired repetitions showed a reduction
+        between 33.98% and 35.15%.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                32K paired trial latency reductions
+            </div>
+
+            <div class="figure-subtitle">
+                Individual benchmark repetitions
+            </div>
+
+            <svg viewBox="0 0 640 300"
+                 role="img"
+                 aria-label="Four trial reductions: 33.98, 35.15, 34.35, and 34.68 percent.">
+
+                <g stroke="#e2e5de"
+                   stroke-dasharray="4 4">
+                    <line x1="57" y1="35" x2="608" y2="35"/>
+                    <line x1="57" y1="90" x2="608" y2="90"/>
+                    <line x1="57" y1="145" x2="608" y2="145"/>
+                    <line x1="57" y1="200" x2="608" y2="200"/>
+                    <line x1="57" y1="255" x2="608" y2="255"/>
+                </g>
+
+                <g fill="#626660"
+                   font-family="Arial, sans-serif"
+                   font-size="11"
+                   text-anchor="end">
+                    <text x="44" y="39">40%</text>
+                    <text x="44" y="94">30%</text>
+                    <text x="44" y="149">20%</text>
+                    <text x="44" y="204">10%</text>
+                    <text x="44" y="259">0%</text>
+                </g>
+
+                <g fill="#6c9d88">
+                    <rect x="90" y="68.11"
+                          width="85" height="186.89" rx="4"/>
+                    <rect x="220" y="61.68"
+                          width="85" height="193.32" rx="4"/>
+                    <rect x="350" y="66.10"
+                          width="85" height="188.90" rx="4"/>
+                    <rect x="480" y="64.24"
+                          width="85" height="190.76" rx="4"/>
+                </g>
+
+                <line x1="57" y1="65.01"
+                      x2="608" y2="65.01"
+                      stroke="#27745d"
+                      stroke-width="1.7"
+                      stroke-dasharray="6 4"/>
+
+                <g font-family="Arial, sans-serif"
+                   fill="#27745d"
+                   font-weight="600"
+                   font-size="12"
+                   text-anchor="middle">
+                    <text x="132" y="54">33.98%</text>
+                    <text x="262" y="47">35.15%</text>
+                    <text x="392" y="52">34.35%</text>
+                    <text x="522" y="50">34.68%</text>
+                </g>
+
+                <g font-family="Arial, sans-serif"
+                   font-size="12"
+                   text-anchor="middle" fill="#626660">
+                    <text x="132" y="277">Trial 1</text>
+                    <text x="262" y="277">Trial 2</text>
+                    <text x="392" y="277">Trial 3</text>
+                    <text x="522" y="277">Trial 4</text>
+                </g>
+
+            </svg>
+
+            <div class="legend">
+                <div class="legend-item">
+                    <span style="width:22px;
+                                 border-top:2px dashed #27745d">
+                    </span>
+                    Aggregate reduction: 34.54%
+                </div>
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 10. Individual 32K measurements
+            with alternating strategy execution order.
+            The dashed line represents the reduction
+            calculated from aggregate mean latencies.
+        </figcaption>
+    </figure>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>32K trial</th>
+                    <th class="num">Prefix latency</th>
+                    <th class="num">Sparse latency</th>
+                    <th class="num">Reduction</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>1</td>
+                    <td class="num">69.181 s</td>
+                    <td class="num">45.675 s</td>
+                    <td class="num">33.98%</td>
+                </tr>
+                <tr>
+                    <td>2</td>
+                    <td class="num">71.351 s</td>
+                    <td class="num">46.269 s</td>
+                    <td class="num">35.15%</td>
+                </tr>
+                <tr>
+                    <td>3</td>
+                    <td class="num">70.891 s</td>
+                    <td class="num">46.543 s</td>
+                    <td class="num">34.35%</td>
+                </tr>
+                <tr>
+                    <td>4</td>
+                    <td class="num">71.297 s</td>
+                    <td class="num">46.568 s</td>
+                    <td class="num">34.68%</td>
+                </tr>
+                <tr>
+                    <td><strong>Mean</strong></td>
+                    <td class="num">70.680 s</td>
+                    <td class="num">46.264 s</td>
+                    <td class="num highlight">34.54%</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p>
+        The observed standard deviation at 32K was
+        1.020 seconds for conventional reconstruction
+        and 0.415 seconds for sparse reconstruction.
+        Both were considerably smaller than the
+        approximately 24.42-second difference
+        between their mean latencies.
+    </p>
+
+</section>
+
+<section id="correctness">
+
+    <span class="section-number">09 / CORRECTNESS</span>
+
+    <h2>Faster inference is only useful if it is correct.</h2>
+
+    <p>
+        A cache optimization that corrupts model predictions
+        can appear exceptionally fast. Performance results
+        must therefore be evaluated alongside numerical
+        correctness.
+    </p>
+
+    <p>
+        Every performance trial compared the complete
+        output-logit vector against a cold reconstruction.
+        All comparisons matched the predicted top-1 token
+        and reported zero numerical error.
+    </p>
+
+    <p>
+        However, repeatedly observing zero error warrants
+        an additional test: can the measurement actually
+        detect incorrect cache reuse?
+    </p>
+
+    <h3>Positive and negative controls</h3>
+
+    <p>
+        A separate correctness harness evaluated three
+        distinct token histories: source-code-like text,
+        natural-language text and a modified programming
+        prompt.
+    </p>
+
+    <p>
+        Each valid reconstruction was checked at four
+        consecutive prediction positions. At every
+        position, all 151,936 vocabulary logits were
+        compared against the appropriate cold reference.
+    </p>
+
+    <div class="equation">
+        RMSE =
+        &radic;( &sum;<sub>j=1</sub><sup>V</sup>
+        (z<sub>j</sub> - z&#8242;<sub>j</sub>)<sup>2</sup> / V )
+    </div>
+
+    <p class="small-label">
+        z represents the reference logits,
+        z&#8242; the reconstructed logits, and V
+        the model vocabulary size.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Deliberately invalid cache reconstruction
+            </div>
+
+            <div class="figure-subtitle">
+                A negative control for detecting stale KV states
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    Original prompt
+                </div>
+
+                <div class="segments">
+                    <div class="segment original" style="flex:2">
+                        Head
+                    </div>
+                    <div class="segment original" style="flex:8">
+                        Original middle
+                    </div>
+                    <div class="segment cached" style="flex:6">
+                        Original tail
+                    </div>
+                </div>
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    Valid reconstruction of an edited prompt
+                </div>
+
+                <div class="segments">
+                    <div class="segment original" style="flex:2">
+                        Head
+                    </div>
+                    <div class="segment recompute" style="flex:8">
+                        Modified middle
+                    </div>
+                    <div class="segment cached" style="flex:6">
+                        Correct rebuilt tail
+                    </div>
+                </div>
+
+                <div class="diagram-note">
+                    All retained states were originally
+                    generated from the edited history.
+                </div>
+            </div>
+
+            <div class="diagram-row">
+                <div class="diagram-label">
+                    Deliberately incorrect reconstruction
+                </div>
+
+                <div class="segments">
+                    <div class="segment original" style="flex:2">
+                        Head
+                    </div>
+                    <div class="segment recompute" style="flex:8">
+                        Modified middle
+                    </div>
+                    <div class="segment stale" style="flex:6">
+                        Stale tail
+                    </div>
+                </div>
+
+                <div class="diagram-note">
+                    The retained tail was computed from
+                    a different preceding token history
+                    and is no longer valid.
+                </div>
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 11. The negative control changed 511
+            earlier tokens while deliberately restoring
+            the original suffix KV states. A sensitive
+            correctness test should detect the resulting
+            numerical inconsistency.
+        </figcaption>
+    </figure>
+
+    <h3>Results</h3>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Validation</th>
+                    <th class="num">Max. logit error</th>
+                    <th class="num">Max. RMSE</th>
+                    <th>Result</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                <tr>
+                    <td>Programming: prefix vs. cold</td>
+                    <td class="num">0.0</td>
+                    <td class="num">0.0</td>
+                    <td class="pass">PASS</td>
+                </tr>
+
+                <tr>
+                    <td>Programming: sparse vs. cold</td>
+                    <td class="num">0.0</td>
+                    <td class="num">0.0</td>
+                    <td class="pass">PASS</td>
+                </tr>
+
+                <tr>
+                    <td>Natural language: sparse vs. cold</td>
+                    <td class="num">0.0</td>
+                    <td class="num">0.0</td>
+                    <td class="pass">PASS</td>
+                </tr>
+
+                <tr>
+                    <td>Edited prompt: sparse vs. cold</td>
+                    <td class="num">0.0</td>
+                    <td class="num">0.0</td>
+                    <td class="pass">PASS</td>
+                </tr>
+
+                <tr>
+                    <td>Original vs. modified cold prompt</td>
+                    <td class="num">8.974448</td>
+                    <td class="num">1.627277</td>
+                    <td class="pass">PASS</td>
+                </tr>
+
+                <tr>
+                    <td>Deliberately stale suffix reuse</td>
+                    <td class="num">8.788822</td>
+                    <td class="num">1.683178</td>
+                    <td class="pass">PASS</td>
+                </tr>
+
+            </tbody>
+        </table>
+    </div>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                The correctness test detects invalid reuse
+            </div>
+
+            <div class="figure-subtitle">
+                Maximum RMSE across four prediction positions
+            </div>
+
+            <div class="sim-row">
+                <div class="sim-label">
+                    <span>Valid sparse reconstruction</span>
+                    <strong style="color:#27745d">0.000000</strong>
+                </div>
+                <div class="sim-track"></div>
+            </div>
+
+            <div class="sim-row">
+                <div class="sim-label">
+                    <span>Changed earlier token history</span>
+                    <strong>1.627277</strong>
+                </div>
+                <div class="sim-track">
+                    <div style="width:81.36385%;
+                                background:#c0874b"></div>
+                </div>
+            </div>
+
+            <div class="sim-row">
+                <div class="sim-label">
+                    <span>Invalid stale suffix reuse</span>
+                    <strong>1.683178</strong>
+                </div>
+                <div class="sim-track">
+                    <div style="width:84.1589%;
+                                background:#ad534d"></div>
+                </div>
+            </div>
+
+            <div style="display:flex;
+                        justify-content:space-between;
+                        color:#858981;font-size:10px">
+                <span>0</span>
+                <span>0.5</span>
+                <span>1.0</span>
+                <span>1.5</span>
+                <span>2.0</span>
+            </div>
+
+        </div>
+
+        <figcaption>
+            Figure 12. Correct sparse reconstruction
+            produced no observed numerical difference.
+            The negative controls produced substantial
+            differences, confirming that the comparison
+            is sensitive to invalid cache reuse.
+        </figcaption>
+    </figure>
+
+    <div class="metric-grid" style="margin:30px 0">
+
+        <div class="metric">
+            <span class="metric-value">6/6</span>
+            <span class="metric-label">
+                Validation checks passed
+            </span>
+        </div>
+
+        <div class="metric">
+            <span class="metric-value">1.82M</span>
+            <span class="metric-label">
+                Logit comparisons in valid sparse tests
+            </span>
+        </div>
+
+        <div class="metric">
+            <span class="metric-value">0.0</span>
+            <span class="metric-label">
+                Maximum observed error in those comparisons
+            </span>
+        </div>
+
+    </div>
+
+    <h3>Why top-1 agreement is insufficient</h3>
+
+    <p>
+        Both negative controls still produced the same
+        highest-ranked vocabulary token at all four
+        prediction positions.
+    </p>
+
+    <p>
+        Despite this top-1 agreement, the underlying
+        output distributions were substantially different.
+        Comparing only generated token IDs would therefore
+        have failed to detect the intentionally invalid
+        cache reconstruction.
+    </p>
+
+    <p>
+        This motivates full-logit validation rather than
+        relying exclusively on generated-text agreement
+        when evaluating inference-system correctness.
+    </p>
+
+</section>
+
+<section id="interpretation">
+
+    <span class="section-number">10 / INTERPRETATION</span>
+
+    <h2>What the results establish</h2>
+
+    <p>
+        The measured results support the hypothesis that
+        KV placement can affect inference cost independently
+        of token hit rate.
+    </p>
+
+    <p>
+        In the controlled experiment, both retention
+        strategies preserve exactly half of the previous
+        history. Sparse placement nevertheless produces
+        a substantial latency advantage at longer
+        context lengths.
+    </p>
+
+    <p>
+        The results are also encouraging from an
+        implementation perspective. Rather than adding
+        a custom attention kernel, the prototype expresses
+        sparse reconstruction using existing
+        sequence-ownership and memory operations.
+    </p>
+
+    <h3>Relationship to existing research</h3>
+
+    <p>
+        Position-aware and non-contiguous KV caching
+        are established research directions.
+    </p>
+
+    <p>
+        <a href="https://arxiv.org/abs/2606.02964">
+            AsymCache
+        </a>
+        explores computation-aware cache management,
+        multi-segment attention and adaptive scheduling.
+    </p>
+
+    <p>
+        <a href="https://arxiv.org/abs/2611.00391">
+            Penelope
+        </a>
+        investigates retaining valuable KV regions
+        and reconstructing missing states for agentic
+        serving workloads.
+    </p>
+
+    <p>
+        This project does not claim to originate sparse
+        KV caching. Its contribution is an experimentally
+        validated consumer-hardware prototype using
+        an existing inference-engine API, along with
+        trace-replay analysis, scaling measurements and
+        explicit negative-control correctness validation.
+    </p>
+
+    <h3>Relevance to local inference</h3>
+
+    <p>
+        On consumer systems, model weights, persistent
+        KV states and temporary computation buffers
+        compete for limited device memory.
+    </p>
+
+    <p>
+        Inference engines such as
+        <a href="https://github.com/Luce-Org/lucebox">
+            Lucebox
+        </a>
+        specifically target efficient execution on
+        heterogeneous consumer hardware.
+        Position-aware retention is relevant to that
+        engineering problem because it offers a way
+        to extract more computational value from a
+        limited persistent cache budget.
+    </p>
+
+    <p>
+        The current experiment uses Apple Silicon,
+        while Lucebox targets other consumer hardware
+        configurations. Whether the same technique
+        improves those configurations requires
+        additional implementation and measurement.
+    </p>
+
+    <h3>Limitations</h3>
+
+    <ul>
+        <li>
+            The GPU performance benchmark uses one
+            deterministic synthetic prompt family,
+            not an end-to-end agent workload.
+        </li>
+
+        <li>
+            Hardware measurements cover one model,
+            one device, one batch size and a fixed
+            retention ratio.
+        </li>
+
+        <li>
+            Identical retained-token budgets do not
+            imply that transient memory consumption
+            or physical allocated memory has been reduced.
+            Both strategies use the same larger
+            working-context allocation.
+        </li>
+
+        <li>
+            The correctness results establish numerical
+            agreement for the tested histories and
+            prediction positions, not universal correctness.
+        </li>
+
+        <li>
+            Trace-replay results are development-only
+            computational estimates. They are not
+            held-out GPU latency measurements.
+        </li>
+
+        <li>
+            Compatibility with recurrent or hybrid
+            transformer architectures has not been
+            established.
+        </li>
+
+        <li>
+            The prototype has not been benchmarked
+            directly against Lucebox, Penelope,
+            AsymCache or other production inference
+            implementations.
+        </li>
+    </ul>
+
+</section>
+
+<section id="future">
+
+    <span class="section-number">11 / FUTURE WORK</span>
+
+    <h2>Toward hardware-adaptive cache placement</h2>
+
+    <p>
+        A fixed head-and-tail retention strategy is
+        unlikely to be optimal across all workloads,
+        model architectures and GPU implementations.
+    </p>
+
+    <p>
+        The next research direction is a policy that
+        estimates the expected computational value of
+        retaining a region, rather than assigning value
+        exclusively according to recency.
+    </p>
+
+    <div class="equation">
+        Value(b) &asymp;
+        P(reuse b) &times; C(recompute b)
+    </div>
+
+    <p>
+        Here, P represents the probability that a cached
+        block will be reused, while C represents its
+        measured or estimated reconstruction cost.
+        A deployable policy must additionally account for
+        dependency validity, memory usage and execution
+        overhead.
+    </p>
+
+    <figure>
+        <div class="figure-panel">
+
+            <div class="figure-title">
+                Proposed adaptive retention architecture
+            </div>
+
+            <div class="figure-subtitle">
+                Research direction — not yet implemented
+            </div>
+
+            <svg viewBox="0 0 640 345"
+                 role="img"
+                 aria-label="Hardware profiling, workload history, and cache pressure feed an adaptive placement policy, which selects prefix or sparse retention.">
+
+                <defs>
+                    <marker id="flow-arrow"
+                            markerWidth="8"
+                            markerHeight="8"
+                            refX="7" refY="3"
+                            orient="auto">
+                        <path d="M0 0 L7 3 L0 6"
+                              fill="#89978b"/>
+                    </marker>
+                </defs>
+
+                <g font-family="Arial, sans-serif"
+                   text-anchor="middle" font-size="13">
+
+                    <g fill="#f0f2ed" stroke="#cbd3c8">
+                        <rect x="15" y="20" width="190"
+                              height="70" rx="7"/>
+                        <rect x="225" y="20" width="190"
+                              height="70" rx="7"/>
+                        <rect x="435" y="20" width="190"
+                              height="70" rx="7"/>
+                    </g>
+
+                    <g fill="#35483b" font-weight="600">
+                        <text x="110" y="49">
+                            Hardware profiling
+                        </text>
+
+                        <text x="320" y="49">
+                            Workload history
+                        </text>
+
+                        <text x="530" y="49">
+                            Cache pressure
+                        </text>
+                    </g>
+
+                    <g fill="#626660" font-size="10">
+                        <text x="110" y="67">
+                            Measured execution cost
+                        </text>
+
+                        <text x="320" y="67">
+                            Reuse and branching
+                        </text>
+
+                        <text x="530" y="67">
+                            Available KV capacity
+                        </text>
+                    </g>
+
+                    <g stroke="#89978b" fill="none"
+                       stroke-width="1.4"
+                       marker-end="url(#flow-arrow)">
+                        <path d="M110 90 V115 H320 V145"/>
+                        <path d="M320 90 V145"/>
+                        <path d="M530 90 V115 H320 V145"/>
+                    </g>
+
+                    <rect x="155" y="150" width="330"
+                          height="65" rx="7"
+                          fill="#e7f0e9"
+                          stroke="#8db09b"/>
+
+                    <text x="320" y="177"
+                          fill="#27745d"
+                          font-weight="600">
+                        Adaptive placement policy
+                    </text>
+
+                    <text x="320" y="195"
+                          fill="#626660" font-size="10">
+                        Estimate expected retained computation
+                    </text>
+
+                    <g stroke="#89978b" fill="none"
+                       stroke-width="1.4"
+                       marker-end="url(#flow-arrow)">
+                        <path d="M320 215 V239 H110 V260"/>
+                        <path d="M320 215 V260"/>
+                        <path d="M320 215 V239 H530 V260"/>
+                    </g>
+
+                    <g fill="#f7f8f4" stroke="#cbd3c8">
+                        <rect x="15" y="265" width="190"
+                              height="55" rx="7"/>
+                        <rect x="225" y="265" width="190"
+                              height="55" rx="7"/>
+                        <rect x="435" y="265" width="190"
+                              height="55" rx="7"/>
+                    </g>
+
+                    <g fill="#35483b" font-weight="600">
+                        <text x="110" y="297">
+                            Prefix retention
+                        </text>
+                        <text x="320" y="297">
+                            Sparse retention
+                        </text>
+                        <text x="530" y="297">
+                            Selective admission
+                        </text>
+                    </g>
+
+                </g>
+
+            </svg>
+
+        </div>
+
+        <figcaption>
+            Figure 13. A proposed extension combining
+            hardware-dependent recomputation cost,
+            workload structure and available cache
+            capacity to select retention strategies.
+        </figcaption>
+    </figure>
+
+    <h3>Next experiments</h3>
+
+    <div class="pipeline">
+
+        <div class="pipeline-item">
+            <div class="pipeline-number">01</div>
+            <div>
+                <strong>Hardware cost calibration</strong>
+                <p>
+                    Measure reconstruction costs across
+                    token positions, batch sizes and
+                    attention-context lengths.
+                </p>
+            </div>
+        </div>
+
+        <div class="pipeline-item">
+            <div class="pipeline-number">02</div>
+            <div>
+                <strong>Adaptive retention ratios</strong>
+                <p>
+                    Evaluate when a large shared prefix,
+                    small anchor or predominantly retained
+                    suffix provides the best trade-off.
+                </p>
+            </div>
+        </div>
+
+        <div class="pipeline-item">
+            <div class="pipeline-number">03</div>
+            <div>
+                <strong>Multi-conversation execution</strong>
+                <p>
+                    Integrate sparse placement into a
+                    genuinely shared cache with realistic
+                    agentic request arrivals and branching.
+                </p>
+            </div>
+        </div>
+
+        <div class="pipeline-item">
+            <div class="pipeline-number">04</div>
+            <div>
+                <strong>Held-out and cross-hardware validation</strong>
+                <p>
+                    Freeze the policy before evaluating
+                    independent conversation traces,
+                    additional models and GPU architectures.
+                </p>
+            </div>
+        </div>
+
+        <div class="pipeline-item">
+            <div class="pipeline-number">05</div>
+            <div>
+                <strong>Production-oriented evaluation</strong>
+                <p>
+                    Measure end-to-end time-to-first-token,
+                    throughput, memory pressure and
+                    tail latency against strong serving
+                    baselines.
+                </p>
+            </div>
+        </div>
+
+    </div>
+
+</section>
+
+<section id="reproduce">
+
+    <span class="section-number">12 / REPRODUCIBILITY</span>
+
+    <h2>Reproducing the experiment</h2>
+
+    <p>
+        The prototype uses standalone C++ programs
+        linked against llama.cpp and ggml. The following
+        instructions describe the Apple Silicon setup
+        used for the reported experiments.
+    </p>
+
+    <h3>Project structure</h3>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Relevant project files</span>
+            <span>Repository</span>
+        </div>
+<pre><code>adaptive-kv-cache/
+│
+├── simulator.py
+├── oracle_bench.py
+├── prefill_bench.py
+│
+├── sparse_kv_bench.cpp
+├── sparse_kv_correctness.cpp
+│
+├── sparse_kv_4k_poc.txt
+├── sparse_8k_results.txt
+├── sparse_16k_results.txt
+├── sparse_32k_results.txt
+└── sparse_correctness_results.txt</code></pre>
+    </div>
+
+    <h3>Dependencies</h3>
+
+    <p>
+        The measured configuration used llama.cpp 1.1.1
+        and ggml 1.2.0. Subsequent releases may change
+        API signatures or performance characteristics.
+    </p>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Install and inspect dependencies</span>
+            <span>Shell</span>
+        </div>
+<pre><code>brew install llama.cpp
+
+brew list --versions llama.cpp ggml
+
+clang++ --version</code></pre>
+    </div>
+
+    <h3>Compile the performance benchmark</h3>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Build</span>
+            <span>Shell</span>
+        </div>
+<pre><code>LLAMA="$(brew --prefix llama.cpp)"
+GGML="$(brew --prefix ggml)"
+
+clang++ -std=c++17 -O3 -Wall -Wextra \
+  sparse_kv_bench.cpp \
+  -I"$LLAMA/include" \
+  -I"$GGML/include" \
+  -L"$LLAMA/lib" \
+  -L"$GGML/lib" \
+  -Wl,-rpath,"$LLAMA/lib" \
+  -Wl,-rpath,"$GGML/lib" \
+  -lllama -lggml -lggml-base \
+  -o sparse_kv_bench</code></pre>
+    </div>
+
+    <h3>Run the benchmark</h3>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Performance evaluation</span>
+            <span>Shell</span>
+        </div>
+<pre><code><span class="comment"># Supply a local Qwen3 4B GGUF file.</span>
+MODEL="/path/to/qwen3-4b.gguf"
+
+set -o pipefail
+
+./sparse_kv_bench "$MODEL" 8192 4 \
+  2&gt; sparse_8k_engine.log \
+  | tee sparse_8k_results.txt
+
+./sparse_kv_bench "$MODEL" 16384 4 \
+  2&gt; sparse_16k_engine.log \
+  | tee sparse_16k_results.txt
+
+./sparse_kv_bench "$MODEL" 32768 4 \
+  2&gt; sparse_32k_engine.log \
+  | tee sparse_32k_results.txt</code></pre>
+    </div>
+
+    <p>
+        Engine diagnostics are separated from measured
+        output. The 32K experiment allocates a larger
+        working context and requires sufficient
+        available memory.
+    </p>
+
+    <h3>Compile the correctness harness</h3>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>Correctness evaluation</span>
+            <span>Shell</span>
+        </div>
+<pre><code>clang++ -std=c++17 -O3 -Wall -Wextra \
+  sparse_kv_correctness.cpp \
+  -I"$LLAMA/include" \
+  -I"$GGML/include" \
+  -L"$LLAMA/lib" \
+  -L"$GGML/lib" \
+  -Wl,-rpath,"$LLAMA/lib" \
+  -Wl,-rpath,"$GGML/lib" \
+  -lllama -lggml -lggml-base \
+  -o sparse_kv_correctness
+
+./sparse_kv_correctness "$MODEL" \
+  2&gt; sparse_correctness_engine.log \
+  | tee sparse_correctness_results.txt</code></pre>
+    </div>
+
+    <h3>Recorded correctness output</h3>
+
+    <div class="code-block">
+        <div class="code-header">
+            <span>sparse_correctness_results.txt</span>
+            <span>Terminal</span>
+        </div>
+<pre><code>====== CORRECTNESS CONFIGURATION ======
+
+Cached history: 4096
+Retained tokens: 2048
+Vocabulary size: 151936
+Prediction probes: 4
+Changed tokens: 511
+
+Programming: sparse vs cold
+  Maximum logit error: 0.000000000e+00
+  Maximum RMSE:        0.000000000e+00
+  <span class="function">Result: PASS</span>
+
+Natural language: sparse vs cold
+  Maximum logit error: 0.000000000e+00
+  Maximum RMSE:        0.000000000e+00
+  <span class="function">Result: PASS</span>
+
+NEGATIVE CONTROL: stale sparse vs cold
+  Maximum logit error: 8.788822412e+00
+  Maximum RMSE:        1.683178113e+00
+  Expected: DIFFERENCE
+  <span class="function">Result: PASS</span>
+
+========== FINAL CORRECTNESS ==========
+
+Passed checks: 6/6
+Prediction positions per check: 4
+<span class="function">Overall result: PASS</span>
+
+=======================================</code></pre>
+    </div>
+
+    <p class="small-label">
+        Selected lines from the recorded correctness
+        output. The complete results file contains all
+        six checks and individual prediction probes.
+    </p>
+
+    <p>
+        Source code and experiment outputs:
+        <a href="https://github.com/dldzurev/adaptive-kv-cache">
+            github.com/dldzurev/adaptive-kv-cache
+        </a>
+    </p>
+
+</section>
+
+<section>
+
+    <span class="section-number">13 / CONCLUSION</span>
+
+    <h2>Cache value is more than cache residency.</h2>
+
+    <p class="lead">
+        The most useful KV states to retain may not
+        always be the most recent ones, the earliest
+        ones, or even the ones most likely to be reused.
+        They may instead be the states that preserve
+        the most expected computation.
+    </p>
+
+    <p>
+        Through trace replay, policy experimentation,
+        mathematical reasoning and real-model
+        execution, this project investigated that
+        principle in the context of local inference.
+    </p>
+
+    <p>
+        The resulting prototype demonstrated a
+        reconstruction-latency reduction of up to
+        34.54% at 32K context on Apple Silicon,
+        using equal persistent KV-token budgets
+        and existing llama.cpp interfaces.
+    </p>
+
+    <p>
+        Its numerical validation included deliberately
+        invalid cache reuse, demonstrating that the
+        correctness harness can detect errors that
+        simple top-token comparisons would miss.
+    </p>
+
+    <p>
+        The work remains a controlled proof of concept.
+        The next challenge is determining when
+        sparse retention is preferable in real
+        multi-agent inference and adapting the policy
+        to different hardware and model architectures.
+    </p>
+
+    <div style="border-top:1px solid var(--border);
+                border-bottom:1px solid var(--border);
+                padding:30px 0;
+                margin:40px 0">
+
+        <p style="font-family:Georgia,serif;
+                  font-size:26px;
+                  line-height:1.5;
+                  letter-spacing:-0.5px;
+                  margin:0">
+            Instead of asking how many tokens we can
+            keep in memory, we should also ask how much
+            computation those tokens represent.
+        </p>
+
+    </div>
+
+</section>
+
+<section id="references">
+
+    <span class="section-number">REFERENCES</span>
+
+    <h2>Research and implementation sources</h2>
+
+    <ol class="references">
+
+        <li>
+            <a href="https://arxiv.org/abs/2606.02964">
+                Multi-Segment Attention: Enabling Efficient
+                KV-Cache Management for Faster Large
+                Language Model Serving
+            </a>
+            <span>AsymCache, 2026.</span>
+        </li>
+
+        <li>
+            <a href="https://arxiv.org/abs/2611.00391">
+                Rethinking KV Cache Eviction for
+                Agentic LLM Serving
+            </a>
+            <span>Penelope, 2026.</span>
+        </li>
+
+        <li>
+            <a href="https://github.com/ggml-org/llama.cpp">
+                llama.cpp
+            </a>
+            <span>
+                Open-source C/C++ language-model
+                inference engine.
+            </span>
+        </li>
+
+        <li>
+            <a href="https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h">
+                llama.cpp public C API
+            </a>
+            <span>
+                Context configuration, inference operations
+                and sequence-level memory management.
+            </span>
+        </li>
+
+        <li>
+            <a href="https://github.com/ggml-org/llama.cpp/blob/master/src/llama-kv-cache.cpp">
+                llama.cpp KV-cache implementation
+            </a>
+            <span>
+                KV ownership, sequence copying and cache
+                memory-management operations.
+            </span>
+        </li>
+
+        <li>
+            <a href="https://huggingface.co/Qwen/Qwen3-4B">
+                Qwen3-4B
+            </a>
+            <span>Model used for the inference prototype.</span>
+        </li>
+
+        <li>
+            <a href="https://huggingface.co/datasets/semianalysisai/cc-traces-weka-042026">
+                SemiAnalysis AgentX: April conversation traces
+            </a>
+            <span>Development workload source.</span>
+        </li>
+
+        <li>
+            <a href="https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126-256k">
+                SemiAnalysis AgentX: June 256K conversation traces
+            </a>
+            <span>Development workload source.</span>
+        </li>
+
+        <li>
+            <a href="https://github.com/Luce-Org/lucebox">
+                Lucebox
+            </a>
+            <span>
+                Inference engine targeting heterogeneous
+                consumer hardware.
+            </span>
+        </li>
+
+        <li>
+            <a href="https://github.com/dldzurev/adaptive-kv-cache">
+                Adaptive KV Cache
+            </a>
+            <span>
+                Project implementation, benchmarking
+                and correctness experiments.
+            </span>
+        </li>
+
+    </ol>
+
+</section>
+
+</article>
+
+</div>
+
+<footer>
+    <div>
+        <strong>Inference Research</strong><br>
+        Daniel Dzurevych · December 2026
+    </div>
+
+    <div>
+        Independent engineering proof of concept.
+    </div>
+</footer>
+
+</body>
+</html>
