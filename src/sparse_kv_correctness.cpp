@@ -26,15 +26,10 @@ constexpr int PROBES = 4;
 constexpr double MAX_ERROR_LIMIT = 0.01;
 constexpr double RMSE_LIMIT = 0.001;
 
-// The negative control must produce a clear difference.
 constexpr double NEGATIVE_RMSE_MIN = 0.01;
 
 using Outputs = std::vector<Result>;
 
-
-// --------------------------------------------------
-// Generate deterministic test prompts.
-// --------------------------------------------------
 
 std::vector<llama_token> make_prompt(
     const llama_vocab* vocab,
@@ -99,11 +94,7 @@ std::vector<llama_token> make_prompt(
 }
 
 
-// --------------------------------------------------
-// Capture logits from the current inference state.
-// Copy immediately because the engine may reuse its
-// internal output buffer on the next evaluation.
-// --------------------------------------------------
+// Copy logits before the engine reuses its output buffer.
 
 Result capture_logits(
     llama_context* ctx,
@@ -122,13 +113,7 @@ Result capture_logits(
 }
 
 
-// --------------------------------------------------
-// Check several consecutive prediction positions.
-//
-// The first prediction comes from our original
-// reconstruction function. Subsequent predictions
-// test whether the repaired cache remains usable.
-// --------------------------------------------------
+// Probe subsequent positions to ensure the repaired cache remains valid.
 
 Outputs collect_probes(
     llama_context* ctx,
@@ -163,8 +148,7 @@ Outputs valid_run(
     int vocab_size,
     const std::string& mode
 ) {
-    // Execute the exact implementation used in our
-    // previous performance benchmarks.
+
     Result first = run(
         ctx, tokens, vocab_size, mode
     );
@@ -175,20 +159,8 @@ Outputs valid_run(
 }
 
 
-// --------------------------------------------------
-// Negative control: intentionally INVALID KV reuse.
-//
-// Populate the cache using the original prompt.
-//
-// Recompute the middle using a modified prompt, but
-// incorrectly restore the original cached suffix.
-//
-// Because the suffix depended on the original middle,
-// those cached KV states are now stale.
-//
-// This is deliberately incorrect and must never be
-// used as a production cache-reconstruction path.
-// --------------------------------------------------
+// Negative control: restore stale suffix KV after editing earlier tokens.
+// The suffix depends on the original history, so this must alter the logits.
 
 Outputs stale_sparse_run(
     llama_context* ctx,
@@ -200,13 +172,11 @@ Outputs stale_sparse_run(
 
     llama_memory_clear(mem, false);
 
-    // Populate using the OLD token history.
     evaluate(ctx, original, 0, PAST);
 
     int tail_length = KEEP - ANCHOR;
     int tail_start = PAST - tail_length;
 
-    // Preserve the OLD suffix.
     llama_memory_seq_cp(
         mem, 0, 1, tail_start, PAST
     );
@@ -252,8 +222,6 @@ Outputs stale_sparse_run(
         );
     }
 
-    // Obtain predictions from the deliberately
-    // corrupted cache.
     evaluate(
         ctx, modified, PAST, PAST + 1, true
     );
@@ -267,12 +235,7 @@ Outputs stale_sparse_run(
 }
 
 
-// --------------------------------------------------
-// Independent numerical validation.
-//
-// Do not reuse the benchmark's comparison function.
-// This helps detect bugs in the original measurement.
-// --------------------------------------------------
+// Independent comparison to avoid sharing bugs with the benchmark.
 
 struct Validation {
     double max_error = 0;
@@ -309,7 +272,6 @@ Validation validate(
 
         double squared_error = 0;
 
-        // Confirm that neither output is constant.
         auto a_range =
             std::minmax_element(a.begin(), a.end());
 
@@ -401,9 +363,7 @@ bool check(
 
     } else {
 
-        // Incorrect logits can still produce the same
-        // top-1 token. Require a measurable difference,
-        // not necessarily a different predicted token.
+        // Incorrect logits need not change the top-1 prediction.
         passed =
             result.max_rmse >= NEGATIVE_RMSE_MIN;
     }
@@ -429,10 +389,6 @@ bool check(
     return passed;
 }
 
-
-// --------------------------------------------------
-// Main correctness experiment.
-// --------------------------------------------------
 
 int main(int argc, char** argv) {
 
@@ -559,9 +515,7 @@ int main(int argc, char** argv) {
         };
 
 
-        // ------------------------------------------
         // Test 1: programming prompt.
-        // ------------------------------------------
 
         std::cout
             << "\nTesting programming prompt..."
@@ -590,9 +544,7 @@ int main(int argc, char** argv) {
         ));
 
 
-        // ------------------------------------------
         // Test 2: natural-language prompt.
-        // ------------------------------------------
 
         std::cout
             << "\nTesting natural-language prompt..."
@@ -612,9 +564,7 @@ int main(int argc, char** argv) {
         ));
 
 
-        // ------------------------------------------
         // Test 3: edited prompt, correctly cached.
-        // ------------------------------------------
 
         std::cout
             << "\nTesting modified prompt..."
@@ -634,12 +584,10 @@ int main(int argc, char** argv) {
         ));
 
 
-        // ------------------------------------------
         // Test 4: measurement sensitivity.
         //
         // Verify that changing the earlier tokens
         // genuinely changes the model's predictions.
-        // ------------------------------------------
 
         record(check(
             "Sensitivity: original vs modified cold",
@@ -647,9 +595,7 @@ int main(int argc, char** argv) {
         ));
 
 
-        // ------------------------------------------
         // Test 5: deliberately stale suffix KV.
-        // ------------------------------------------
 
         std::cout
             << "\nTesting deliberate stale KV reuse..."
@@ -664,10 +610,6 @@ int main(int argc, char** argv) {
             modified_cold, stale, false
         ));
 
-
-        // ------------------------------------------
-        // Final summary.
-        // ------------------------------------------
 
         std::cout
             << "\n========== FINAL CORRECTNESS =========="

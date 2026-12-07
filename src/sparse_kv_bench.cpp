@@ -30,19 +30,12 @@ using Clock = std::chrono::steady_clock;
 
 constexpr int BATCH = 512;
 
-// Configurable benchmark parameters.
 int PAST = 4096;
 int KEEP = 2048;
 int ANCHOR = 512;
 
 
-// --------------------------------------------------
-// Actual LLM inference
-//
-// Process selected tokens at their original positions.
-// Preserving positions is essential for positional
-// embeddings and causal attention.
-// --------------------------------------------------
+// Preserve original token positions for RoPE and causal attention.
 
 void evaluate(
     llama_context* ctx,
@@ -82,8 +75,7 @@ void evaluate(
         }
     }
 
-    // GPU computation may be asynchronous.
-    // Wait for completion before measuring latency.
+    // Synchronize asynchronous GPU work before stopping the timer.
     llama_synchronize(ctx);
 
     llama_batch_free(batch);
@@ -96,7 +88,6 @@ struct Result {
 };
 
 
-// --------------------------------------------------
 // Cache retention experiment
 //
 // Sequence 0: active inference sequence.
@@ -105,7 +96,6 @@ struct Result {
 // Both sequences share a unified KV buffer, allowing
 // us to preserve cached states through logical ownership
 // changes rather than explicitly copying their tensors.
-// --------------------------------------------------
 
 Result run(
     llama_context* ctx,
@@ -115,7 +105,6 @@ Result run(
 ) {
     auto mem = llama_get_memory(ctx);
 
-    // Reset cache metadata between experiments.
     llama_memory_clear(mem, false);
 
     // Populate the original cache.
@@ -137,7 +126,6 @@ Result run(
             );
         }
 
-        // Verify the retained prefix.
         if (
             llama_memory_seq_pos_min(mem, 0) != 0 ||
             llama_memory_seq_pos_max(mem, 0) != KEEP - 1
@@ -147,7 +135,6 @@ Result run(
             );
         }
 
-        // Recompute the missing suffix.
         evaluate(ctx, tokens, KEEP, PAST);
 
     } else if (mode == "sparse") {
@@ -155,24 +142,18 @@ Result run(
         int tail_length = KEEP - ANCHOR;
         int tail_start = PAST - tail_length;
 
-        // Give the expensive tail an additional
-        // sequence ID so it survives eviction.
+        // Pin the tail with a second sequence ID.
         llama_memory_seq_cp(
             mem, 0, 1, tail_start, PAST
         );
 
-        // Remove everything after the retained head
-        // from the active sequence.
-        //
-        // Tail KV states remain resident because
-        // sequence 1 still owns them.
+        // Evict the middle while sequence 1 keeps the tail resident.
         if (!llama_memory_seq_rm(mem, 0, ANCHOR, -1)) {
             throw std::runtime_error(
                 "Sparse eviction failed"
             );
         }
 
-        // Verify that the intended regions survived.
         if (
             llama_memory_seq_pos_min(mem, 0) != 0 ||
             llama_memory_seq_pos_max(mem, 0) != ANCHOR - 1 ||
@@ -188,20 +169,17 @@ Result run(
         // Sequence 1 remains isolated during this step.
         evaluate(ctx, tokens, ANCHOR, tail_start);
 
-        // Restore the preserved tail to sequence 0
-        // without changing its original positions.
+        // Reattach the tail at its original positions.
         llama_memory_seq_cp(
             mem, 1, 0, tail_start, PAST
         );
 
-        // Remove temporary sequence ownership.
         if (!llama_memory_seq_rm(mem, 1, -1, -1)) {
             throw std::runtime_error(
                 "Temporary sequence cleanup failed"
             );
         }
 
-        // Verify that the full context was restored.
         if (
             llama_memory_seq_pos_min(mem, 0) != 0 ||
             llama_memory_seq_pos_max(mem, 0) != PAST - 1 ||
@@ -245,14 +223,7 @@ Result run(
 }
 
 
-// --------------------------------------------------
-// Numerical correctness validation
-//
-// Compare every output logit, not just the predicted
-// token. This detects silent cache corruption that
-// could otherwise make an invalid optimization appear
-// successful.
-// --------------------------------------------------
+// Compare full logit vectors to detect silent cache corruption.
 
 struct Accuracy {
     bool top1_match;
@@ -313,13 +284,6 @@ Accuracy compare(
 }
 
 
-// --------------------------------------------------
-// Statistical helpers
-//
-// Multiple repetitions help distinguish a real
-// performance improvement from ordinary timing noise.
-// --------------------------------------------------
-
 double mean(const std::vector<double>& values) {
     double sum = 0;
 
@@ -359,13 +323,8 @@ double stddev(const std::vector<double>& values) {
 }
 
 
-// --------------------------------------------------
-// Benchmark entry point
-// --------------------------------------------------
-
 int main(int argc, char** argv) {
 
-    // Accept configurable context length and repetitions.
     if (argc < 2 || argc > 4) {
         std::cerr
             << "Usage: sparse_kv_bench MODEL.gguf "
@@ -393,7 +352,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Preserve identical cache ratios across experiments.
     KEEP = PAST / 2;
     ANCHOR = PAST / 8;
 
@@ -402,7 +360,6 @@ int main(int argc, char** argv) {
 
     auto mp = llama_model_default_params();
 
-    // Request GPU acceleration for all supported layers.
     mp.n_gpu_layers = 999;
 
     llama_model* model =
@@ -424,7 +381,6 @@ int main(int argc, char** argv) {
     cp.n_ubatch = BATCH;
     cp.n_seq_max = 2;
 
-    // Both logical sequences share one KV buffer.
     cp.kv_unified = true;
 
     llama_context* ctx = llama_init_from_model(model, cp);
@@ -474,10 +430,8 @@ int main(int argc, char** argv) {
 
     tokens.resize(PAST + 1);
 
-    // Higher precision helps reveal small logit differences.
     std::cout << std::fixed << std::setprecision(10);
 
-    // Warm up GPU computation before benchmarking.
     std::cout << "\nWarming up GPU..." << std::endl;
 
     evaluate(ctx, tokens, 0, BATCH, true);
@@ -495,7 +449,6 @@ int main(int argc, char** argv) {
         << "\n=============================================\n"
         << std::endl;
 
-    // Obtain reference logits without any cache reuse.
     Result cold = run(ctx, tokens, vocab_size, "cold");
 
     std::cout
@@ -523,8 +476,7 @@ int main(int argc, char** argv) {
     int head_matches = 0;
     int sparse_matches = 0;
 
-    // Alternate execution order to reduce systematic
-    // timing bias caused by temperature and GPU state.
+    // Alternate execution order to reduce thermal and timing bias.
     for (int repeat = 0; repeat < repetitions; ++repeat) {
 
         std::cout
@@ -594,10 +546,6 @@ int main(int argc, char** argv) {
             << std::endl;
     }
 
-
-    // --------------------------------------------------
-    // Aggregate performance results
-    // --------------------------------------------------
 
     double head_avg = mean(head_times);
     double sparse_avg = mean(sparse_times);
