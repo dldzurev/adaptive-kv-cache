@@ -1,0 +1,60 @@
+
+Warming up GPU...
+
+========== BENCHMARK CONFIGURATION ==========
+Prompt tokens: 32769
+Retained tokens: 16384
+Recomputed tokens: 16385
+Sparse head tokens: 4096
+Sparse tail tokens: 12288
+Allocated context: 65536
+Batch size: 512
+Repetitions: 4
+=============================================
+
+Cold: 98464.7946250000 ms
+
+Warming both strategies...
+
+Trial 1/4
+head: 69180.5918330000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+sparse: 45675.4856250000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 33.9764456840%
+
+Trial 2/4
+sparse: 46269.3185420000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+head: 71350.8949170000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 35.1524341834%
+
+Trial 3/4
+head: 70890.8023750000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+sparse: 46543.0525000000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 34.3454285454%
+
+Trial 4/4
+sparse: 46567.6815830000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+head: 71296.8844580000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 34.6848295869%
+
+================ FINAL RESULTS ================
+
+Mean head latency: 70679.7933957500 ms
+Mean sparse latency: 46263.8845625000 ms
+Median head latency: 71093.8434165000 ms
+Median sparse latency: 46406.1855210000 ms
+Head latency standard deviation: 1020.3445081620 ms
+Sparse latency standard deviation: 414.9177447708 ms
+
+Mean latency reduction: 34.5443975714%
+Median latency reduction: 34.7254511911%
+Mean speedup: 1.5277531073x
+Sparse wins: 4/4
+
+=============== CORRECTNESS ===================
+Head top-1 matches: 4/4
+Sparse top-1 matches: 4/4
+Head maximum logit error: 0.0000000000
+Sparse maximum logit error: 0.0000000000
+Head maximum RMSE: 0.0000000000
+Sparse maximum RMSE: 0.0000000000
+===============================================
