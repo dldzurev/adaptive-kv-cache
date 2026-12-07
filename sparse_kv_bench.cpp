@@ -1,16 +1,17 @@
-
 /*
- * Sparse KV cache: real inference proof of concept.
+ * Sparse KV Cache - Hardware Benchmark
+ *
+ * Compare conventional prefix caching against sparse
+ * KV retention using identical persistent cache budgets.
  *
  * Hypothesis:
  * Later tokens are more expensive to recompute because
- * they attend to a longer history. Retaining those KV
- * states may be more valuable than retaining early ones.
+ * they attend to a longer history. Preserving their KV
+ * states may reduce overall inference latency.
  *
- * Compare conventional prefix caching against sparse
- * retention using identical persistent cache budgets.
- *
- * All computation runs through llama.cpp on Apple Silicon.
+ * We use llama.cpp's existing sequence management API
+ * to reconstruct missing KV states without modifying
+ * the inference engine or writing custom GPU kernels.
  */
 
 #include "llama.h"
@@ -29,22 +30,18 @@ using Clock = std::chrono::steady_clock;
 
 constexpr int BATCH = 512;
 
-// Number of previously processed tokens.
-constexpr int PAST = 4096;
-
-// Both policies retain exactly this many tokens.
-constexpr int KEEP = 2048;
-
-// Sparse policy retains a small head and a large tail.
-constexpr int ANCHOR = 512;
+// Configurable benchmark parameters.
+int PAST = 4096;
+int KEEP = 2048;
+int ANCHOR = 512;
 
 
 // --------------------------------------------------
 // Actual LLM inference
 //
 // Process selected tokens at their original positions.
-// Keeping the original positions is essential for
-// positional embeddings and causal attention.
+// Preserving positions is essential for positional
+// embeddings and causal attention.
 // --------------------------------------------------
 
 void evaluate(
@@ -85,7 +82,7 @@ void evaluate(
         }
     }
 
-    // GPU computation can be asynchronous.
+    // GPU computation may be asynchronous.
     // Wait for completion before measuring latency.
     llama_synchronize(ctx);
 
@@ -103,11 +100,11 @@ struct Result {
 // Cache retention experiment
 //
 // Sequence 0: active inference sequence.
-// Sequence 1: temporary storage for preserved tail KV.
+// Sequence 1: temporary ownership of preserved tail KV.
 //
-// By using a shared KV buffer, we attempt to preserve
-// the tail through logical ownership changes rather
-// than physically copying its tensor data.
+// Both sequences share a unified KV buffer, allowing
+// us to preserve cached states through logical ownership
+// changes rather than explicitly copying their tensors.
 // --------------------------------------------------
 
 Result run(
@@ -133,10 +130,20 @@ Result run(
     if (mode == "head") {
 
         // Conventional prefix caching:
-        // Keep positions [0, KEEP).
+        // Retain positions [0, KEEP).
         if (!llama_memory_seq_rm(mem, 0, KEEP, -1)) {
             throw std::runtime_error(
                 "Head eviction failed"
+            );
+        }
+
+        // Verify the retained prefix.
+        if (
+            llama_memory_seq_pos_min(mem, 0) != 0 ||
+            llama_memory_seq_pos_max(mem, 0) != KEEP - 1
+        ) {
+            throw std::runtime_error(
+                "Unexpected retained prefix positions"
             );
         }
 
@@ -148,21 +155,26 @@ Result run(
         int tail_length = KEEP - ANCHOR;
         int tail_start = PAST - tail_length;
 
-        // Preserve the expensive tail under sequence 1.
+        // Give the expensive tail an additional
+        // sequence ID so it survives eviction.
         llama_memory_seq_cp(
             mem, 0, 1, tail_start, PAST
         );
 
         // Remove everything after the retained head
         // from the active sequence.
+        //
+        // Tail KV states remain resident because
+        // sequence 1 still owns them.
         if (!llama_memory_seq_rm(mem, 0, ANCHOR, -1)) {
             throw std::runtime_error(
                 "Sparse eviction failed"
             );
         }
 
-        // Verify that the expected ranges survived.
+        // Verify that the intended regions survived.
         if (
+            llama_memory_seq_pos_min(mem, 0) != 0 ||
             llama_memory_seq_pos_max(mem, 0) != ANCHOR - 1 ||
             llama_memory_seq_pos_min(mem, 1) != tail_start ||
             llama_memory_seq_pos_max(mem, 1) != PAST - 1
@@ -176,19 +188,22 @@ Result run(
         // Sequence 1 remains isolated during this step.
         evaluate(ctx, tokens, ANCHOR, tail_start);
 
-        // Restore the preserved tail to sequence 0.
+        // Restore the preserved tail to sequence 0
+        // without changing its original positions.
         llama_memory_seq_cp(
             mem, 1, 0, tail_start, PAST
         );
 
-        // Remove the temporary sequence ownership.
+        // Remove temporary sequence ownership.
         if (!llama_memory_seq_rm(mem, 1, -1, -1)) {
             throw std::runtime_error(
                 "Temporary sequence cleanup failed"
             );
         }
 
+        // Verify that the full context was restored.
         if (
+            llama_memory_seq_pos_min(mem, 0) != 0 ||
             llama_memory_seq_pos_max(mem, 0) != PAST - 1 ||
             llama_memory_seq_pos_max(mem, 1) != -1
         ) {
@@ -206,8 +221,8 @@ Result run(
         throw std::runtime_error("Unknown mode");
     }
 
-    // Compute one additional token to obtain predictions
-    // using the reconstructed KV cache.
+    // Evaluate one additional token to obtain model
+    // predictions using the reconstructed KV cache.
     evaluate(ctx, tokens, PAST, PAST + 1, true);
 
     const float* logits = llama_get_logits_ith(ctx, -1);
@@ -233,19 +248,35 @@ Result run(
 // --------------------------------------------------
 // Numerical correctness validation
 //
-// Compare every output logit, not just the generated
-// token. This detects silent errors that could otherwise
-// make a faster implementation appear successful.
+// Compare every output logit, not just the predicted
+// token. This detects silent cache corruption that
+// could otherwise make an invalid optimization appear
+// successful.
 // --------------------------------------------------
 
-void compare(
+struct Accuracy {
+    bool top1_match;
+    double max_error;
+    double rmse;
+};
+
+
+Accuracy compare(
     const Result& reference,
     const Result& trial
 ) {
+    if (
+        reference.logits.empty() ||
+        reference.logits.size() != trial.logits.size()
+    ) {
+        throw std::runtime_error("Invalid logit dimensions");
+    }
+
     double max_error = 0;
     double squared_error = 0;
 
     for (size_t i = 0; i < reference.logits.size(); ++i) {
+
         double error =
             double(reference.logits[i]) - trial.logits[i];
 
@@ -265,16 +296,66 @@ void compare(
         ) - values.begin();
     };
 
+    bool top1_match =
+        argmax(reference.logits) == argmax(trial.logits);
+
     double rmse = std::sqrt(
         squared_error / reference.logits.size()
     );
 
     std::cout
         << " | top-1 match: "
-        << (argmax(reference.logits) ==
-            argmax(trial.logits) ? "YES" : "NO")
+        << (top1_match ? "YES" : "NO")
         << " | max error: " << max_error
         << " | RMSE: " << rmse;
+
+    return {top1_match, max_error, rmse};
+}
+
+
+// --------------------------------------------------
+// Statistical helpers
+//
+// Multiple repetitions help distinguish a real
+// performance improvement from ordinary timing noise.
+// --------------------------------------------------
+
+double mean(const std::vector<double>& values) {
+    double sum = 0;
+
+    for (double value : values) {
+        sum += value;
+    }
+
+    return sum / values.size();
+}
+
+
+double median(std::vector<double> values) {
+    std::sort(values.begin(), values.end());
+
+    size_t middle = values.size() / 2;
+
+    if (values.size() % 2 == 0) {
+        return (values[middle - 1] + values[middle]) / 2;
+    }
+
+    return values[middle];
+}
+
+
+double stddev(const std::vector<double>& values) {
+    double average = mean(values);
+    double squared_sum = 0;
+
+    for (double value : values) {
+        double difference = value - average;
+        squared_sum += difference * difference;
+    }
+
+    return std::sqrt(
+        squared_sum / (values.size() - 1)
+    );
 }
 
 
@@ -283,11 +364,38 @@ void compare(
 // --------------------------------------------------
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
+
+    // Accept configurable context length and repetitions.
+    if (argc < 2 || argc > 4) {
         std::cerr
-            << "Usage: sparse_kv_bench MODEL.gguf\n";
+            << "Usage: sparse_kv_bench MODEL.gguf "
+            << "[context_tokens] [repetitions]\n";
+
         return 1;
     }
+
+    if (argc >= 3) {
+        PAST = std::stoi(argv[2]);
+    }
+
+    const int repetitions =
+        argc >= 4 ? std::stoi(argv[3]) : 4;
+
+    // Keep recomputation ranges batch-aligned so both
+    // policies receive equally sized inference batches.
+    if (
+        PAST < 4096 ||
+        PAST > 32768 ||
+        PAST % (8 * BATCH) != 0 ||
+        repetitions < 2
+    ) {
+        std::cerr << "Invalid benchmark parameters\n";
+        return 1;
+    }
+
+    // Preserve identical cache ratios across experiments.
+    KEEP = PAST / 2;
+    ANCHOR = PAST / 8;
 
     ggml_backend_load_all();
     llama_backend_init();
@@ -301,12 +409,17 @@ int main(int argc, char** argv) {
         llama_model_load_from_file(argv[1], mp);
 
     if (!model) {
+        llama_backend_free();
         return 1;
     }
 
     auto cp = llama_context_default_params();
 
-    cp.n_ctx = 8192;
+    // Allocate sufficient working space for reconstruction
+    // and both logical sequences.
+    //
+    // Both strategies receive identical allocations.
+    cp.n_ctx = 2 * PAST;
     cp.n_batch = BATCH;
     cp.n_ubatch = BATCH;
     cp.n_seq_max = 2;
@@ -327,10 +440,11 @@ int main(int argc, char** argv) {
 
     int vocab_size = llama_vocab_n_tokens(vocab);
 
-    // Reproducible source-code-like input.
+    // Generate reproducible source-code-like input.
+    // This approximates coding-agent prompt contents.
     std::string text;
 
-    for (int i = 0; i < 2000; ++i) {
+    for (int i = 0; i < PAST; ++i) {
         text += "record_" + std::to_string(i)
              + " = calculate_value("
              + std::to_string(i * 7) + ");\n";
@@ -360,33 +474,66 @@ int main(int argc, char** argv) {
 
     tokens.resize(PAST + 1);
 
-    std::cout << std::fixed << std::setprecision(5);
+    // Higher precision helps reveal small logit differences.
+    std::cout << std::fixed << std::setprecision(10);
 
-    // Warm up GPU computation before timing.
-    std::cout << "\nWarming up..." << std::endl;
+    // Warm up GPU computation before benchmarking.
+    std::cout << "\nWarming up GPU..." << std::endl;
+
     evaluate(ctx, tokens, 0, BATCH, true);
 
     std::cout
+        << "\n========== BENCHMARK CONFIGURATION =========="
         << "\nPrompt tokens: " << tokens.size()
         << "\nRetained tokens: " << KEEP
+        << "\nRecomputed tokens: " << PAST - KEEP + 1
+        << "\nSparse head tokens: " << ANCHOR
+        << "\nSparse tail tokens: " << KEEP - ANCHOR
+        << "\nAllocated context: " << cp.n_ctx
         << "\nBatch size: " << BATCH
-        << "\n" << std::endl;
+        << "\nRepetitions: " << repetitions
+        << "\n=============================================\n"
+        << std::endl;
 
-    // Obtain the correct result without cache reuse.
+    // Obtain reference logits without any cache reuse.
     Result cold = run(ctx, tokens, vocab_size, "cold");
 
     std::cout
         << "Cold: " << cold.milliseconds
         << " ms\n" << std::endl;
 
+    // Warm both reconstruction strategies.
+    // Exclude these runs from reported timings.
+    std::cout
+        << "Warming both strategies..."
+        << std::endl;
+
+    run(ctx, tokens, vocab_size, "head");
+    run(ctx, tokens, vocab_size, "sparse");
+
     std::vector<double> head_times;
     std::vector<double> sparse_times;
 
-    // Alternate execution order to reduce timing bias.
-    for (int repeat = 0; repeat < 2; ++repeat) {
+    double head_max_error = 0;
+    double sparse_max_error = 0;
+
+    double head_max_rmse = 0;
+    double sparse_max_rmse = 0;
+
+    int head_matches = 0;
+    int sparse_matches = 0;
+
+    // Alternate execution order to reduce systematic
+    // timing bias caused by temperature and GPU state.
+    for (int repeat = 0; repeat < repetitions; ++repeat) {
+
+        std::cout
+            << "\nTrial " << repeat + 1
+            << "/" << repetitions
+            << std::endl;
 
         std::vector<std::string> modes =
-            repeat == 0
+            repeat % 2 == 0
             ? std::vector<std::string>{"head", "sparse"}
             : std::vector<std::string>{"sparse", "head"};
 
@@ -399,35 +546,138 @@ int main(int argc, char** argv) {
                 << mode << ": "
                 << result.milliseconds << " ms";
 
-            compare(cold, result);
+            Accuracy accuracy = compare(cold, result);
 
             std::cout << std::endl;
 
             if (mode == "head") {
+
                 head_times.push_back(result.milliseconds);
+
+                head_max_error = std::max(
+                    head_max_error,
+                    accuracy.max_error
+                );
+
+                head_max_rmse = std::max(
+                    head_max_rmse,
+                    accuracy.rmse
+                );
+
+                head_matches += accuracy.top1_match;
+
             } else {
+
                 sparse_times.push_back(result.milliseconds);
+
+                sparse_max_error = std::max(
+                    sparse_max_error,
+                    accuracy.max_error
+                );
+
+                sparse_max_rmse = std::max(
+                    sparse_max_rmse,
+                    accuracy.rmse
+                );
+
+                sparse_matches += accuracy.top1_match;
             }
+        }
+
+        double head = head_times.back();
+        double sparse = sparse_times.back();
+
+        std::cout
+            << "Trial latency reduction: "
+            << 100 * (1 - sparse / head)
+            << "%"
+            << std::endl;
+    }
+
+
+    // --------------------------------------------------
+    // Aggregate performance results
+    // --------------------------------------------------
+
+    double head_avg = mean(head_times);
+    double sparse_avg = mean(sparse_times);
+
+    double head_median = median(head_times);
+    double sparse_median = median(sparse_times);
+
+    int sparse_wins = 0;
+
+    for (size_t i = 0; i < head_times.size(); ++i) {
+        if (sparse_times[i] < head_times[i]) {
+            sparse_wins++;
         }
     }
 
-    double head_avg =
-        (head_times[0] + head_times[1]) / 2;
-
-    double sparse_avg =
-        (sparse_times[0] + sparse_times[1]) / 2;
-
     std::cout
-        << "\nMean head latency: " << head_avg << " ms"
-        << "\nMean sparse latency: " << sparse_avg << " ms"
-        << "\nLatency reduction: "
+        << "\n================ FINAL RESULTS ================"
+
+        << "\n\nMean head latency: "
+        << head_avg << " ms"
+
+        << "\nMean sparse latency: "
+        << sparse_avg << " ms"
+
+        << "\nMedian head latency: "
+        << head_median << " ms"
+
+        << "\nMedian sparse latency: "
+        << sparse_median << " ms"
+
+        << "\nHead latency standard deviation: "
+        << stddev(head_times) << " ms"
+
+        << "\nSparse latency standard deviation: "
+        << stddev(sparse_times) << " ms"
+
+        << "\n\nMean latency reduction: "
         << 100 * (1 - sparse_avg / head_avg) << "%"
-        << "\nSpeedup: " << head_avg / sparse_avg << "x"
+
+        << "\nMedian latency reduction: "
+        << 100 * (1 - sparse_median / head_median) << "%"
+
+        << "\nMean speedup: "
+        << head_avg / sparse_avg << "x"
+
+        << "\nSparse wins: "
+        << sparse_wins << "/" << repetitions
+
+        << "\n\n=============== CORRECTNESS ==================="
+
+        << "\nHead top-1 matches: "
+        << head_matches << "/" << repetitions
+
+        << "\nSparse top-1 matches: "
+        << sparse_matches << "/" << repetitions
+
+        << "\nHead maximum logit error: "
+        << head_max_error
+
+        << "\nSparse maximum logit error: "
+        << sparse_max_error
+
+        << "\nHead maximum RMSE: "
+        << head_max_rmse
+
+        << "\nSparse maximum RMSE: "
+        << sparse_max_rmse
+
+        << "\n==============================================="
         << std::endl;
 
     llama_free(ctx);
     llama_model_free(model);
     llama_backend_free();
 
-    return 0;
+    // A top-1 mismatch fails this preliminary check.
+    // Full logit errors must also be examined before
+    // claiming numerical equivalence.
+    return (
+        head_matches == repetitions &&
+        sparse_matches == repetitions
+    ) ? 0 : 2;
 }

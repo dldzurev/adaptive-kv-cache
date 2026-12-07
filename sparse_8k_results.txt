@@ -1,0 +1,60 @@
+
+Warming up GPU...
+
+========== BENCHMARK CONFIGURATION ==========
+Prompt tokens: 8193
+Retained tokens: 4096
+Recomputed tokens: 4097
+Sparse head tokens: 1024
+Sparse tail tokens: 3072
+Allocated context: 16384
+Batch size: 512
+Repetitions: 4
+=============================================
+
+Cold: 13141.1348750000 ms
+
+Warming both strategies...
+
+Trial 1/4
+head: 8666.6645000000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+sparse: 7139.4815840000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 17.6213457438%
+
+Trial 2/4
+sparse: 6961.8281250000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+head: 8640.4665410000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 19.4276363207%
+
+Trial 3/4
+head: 8755.9134590000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+sparse: 7416.6445420000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 15.2955933527%
+
+Trial 4/4
+sparse: 7756.3033330000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+head: 9745.1827080000 ms | top-1 match: YES | max error: 0.0000000000 | RMSE: 0.0000000000
+Trial latency reduction: 20.4088464485%
+
+================ FINAL RESULTS ================
+
+Mean head latency: 8952.0568020000 ms
+Mean sparse latency: 7318.5643960000 ms
+Median head latency: 8711.2889795000 ms
+Median sparse latency: 7278.0630630000 ms
+Head latency standard deviation: 531.0549784980 ms
+Sparse latency standard deviation: 346.6826178731 ms
+
+Mean latency reduction: 18.2471184235%
+Median latency reduction: 16.4525125946%
+Mean speedup: 1.2231984741x
+Sparse wins: 4/4
+
+=============== CORRECTNESS ===================
+Head top-1 matches: 4/4
+Sparse top-1 matches: 4/4
+Head maximum logit error: 0.0000000000
+Sparse maximum logit error: 0.0000000000
+Head maximum RMSE: 0.0000000000
+Sparse maximum RMSE: 0.0000000000
+===============================================
